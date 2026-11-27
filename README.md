@@ -1,0 +1,137 @@
+# Spoken Math
+
+Say a formula out loud and see it written.
+
+This is an early prototype for testing how people speak math. Say "x equals negative b plus or minus the square root
+of b squared minus four a c, all over two a" and it writes the quadratic formula. Say "P of A given B equals P of A
+intersect B over P of B" and it writes the definition of conditional probability.
+
+The hard part isn't hearing the words. It's knowing what they mean. "Three minus five over two" could be 3 − 5⁄2 or
+(3 − 5)⁄2, and people rarely say which. So this engine lists every way the words can be read and picks the likeliest.
+When it isn't sure, it asks you.
+
+**It's not finished, and it gets things wrong.** That's the point of sharing it: every formula you mark "not quite" shows
+what to fix next.
+
+## Try it
+
+**[Open Spoken Math](https://noahohstudio.github.io/spoken-math/)** in **Chrome** or **Safari** on a computer. Phones should work too (tap the mic), but they're less tested.
+
+1. **Hold Space and say a formula**, the way you normally would. Let go when you're done. You can also tap the mic, or
+   type what you'd say.
+2. **Watch it form as you talk.** When you let go, it's written in the list.
+3. **Mark it.** Tap **Yes** if it's what you meant, or **Not quite** if it isn't. For "not quite", pick what you meant
+   from its other guesses, or say it in words or LaTeX.
+4. **Send feedback** (top right) when you're done. Copy the report into a GitHub issue or a message, or download your
+   log and attach it.
+
+The first time, your browser asks to use the microphone. Allow it.
+
+**To run it on your own computer:** download this folder, open a terminal in it, and run
+
+```bash
+python3 -m http.server 8000
+```
+
+Then open http://localhost:8000 in Chrome. (Opening `index.html` straight from your files may not hear you: browsers
+are strict about the microphone outside a web address.)
+
+## What to try
+
+Say formulas from your own courses, the way you'd say them to a classmate. Some to start with:
+
+- "P of A union B equals P of A plus P of B minus P of A intersect B"
+- "P of A complement equals one minus P of A"
+- "the expected value of X equals mu"
+- "x equals negative b plus or minus the square root of b squared minus four a c, all over two a"
+- "the integral from zero to one of x squared d x"
+- "three minus five over two", then the same with a pause after "three"
+
+Pick your course at the top. It helps the engine guess, because it knows common formulas from each field.
+
+### Say the format
+
+Add a format before or after a formula, and it's written that way:
+
+| Say | You get |
+|---|---|
+| "x squared plus y squared equals r squared, **as LaTeX**" | `$x^2 + y^2 = r^2$` |
+| "**as plain text,** eta equals one minus T sub C over T sub H" | η = 1 − T_C / T_H |
+| "E equals m c squared, **as code**" | `E = m * c**2` (Python) |
+| "**as an equation,** F equals m a" | the formula, set as math |
+
+The format words aren't part of the formula. The default format is in **Settings**.
+
+## How well it does today
+
+These numbers come from the test cases in `tests/`, typed into the engine (speech recognition isn't part of the test).
+Run them with `node tests/run.js`.
+
+| Test | Result |
+|---|---|
+| Common formulas, said naturally, course picked | 88% right with no check (algebra, calculus, physics, chemistry 100%; probability 62%) |
+| The same, with no course | 68% right |
+| Ambiguous phrases with a pause or a grouping word ("all over") | 100% settle with no check |
+| Ambiguous phrases with no cue | It asks 90% of the time, and the right meaning is always among its options |
+| Formulas as a professor actually said them in a lecture | 38% right with no check |
+| Formats said with a formula ("…, as LaTeX") | 100% heard, and the formula still right |
+
+### What it gets wrong (known gaps)
+
+- **Formulas said the way they're written.** A professor says "n factorial over n minus k factorial k factorial" while
+  writing n!/((n−k)! k!) on the board. The engine follows order of operations, so it reads "minus k factorial" as
+  − k!. The same goes for "n times n minus 1" (meaning n(n−1)) and "n plus k minus 1 choose k". This is the biggest gap,
+  and the next thing to fix.
+- **Long probability formulas** like the binomial and Poisson distributions, and the normal density, when said
+  naturally.
+- **"And" and "or" as intersection and union.** Say "intersect" and "union" for now.
+- **Not yet:** matrices, vectors beyond "the vector v", units, chemistry notation, piecewise functions, and fixing a
+  formula by voice ("no, all over two a").
+- **Capital letters.** Speech recognizers don't hear case, so "P of A" can come out as "p of a". Pick your course so
+  the engine can match known formulas.
+
+## Privacy
+
+Everything you do stays in your browser until you choose to send it. In Chrome, voice goes through the browser's
+built-in speech recognizer, which sends the audio to Google to turn it into words. Safari uses Apple's speech recognition. This page
+doesn't store or send anything itself. Your log lives in your browser's storage; **Clear my log** in Send feedback
+removes it.
+
+## For people improving it
+
+It's plain HTML and JavaScript, with no build step and no dependencies except [KaTeX](https://katex.org) for drawing
+formulas.
+
+| File | What it is |
+|---|---|
+| `index.html`, `app.js`, `style.css` | The try-it page |
+| `config.js` | The version, and the GitHub repository feedback goes to |
+| `engine/engine.js` | The engine. Runs in the browser and in Node |
+| `engine/formulas.js` | The formulas it already knows, by course. Add your course's here |
+| `tests/cases.js`, `tests/run.js` | Test cases and the runner: `node tests/run.js` (add `-v` to see every phrasing) |
+| `tests/sim-voice.js` | A scripted voice, for trying the voice path without a microphone: open `index.html?voice=sim` |
+| `.github/ISSUE_TEMPLATE/feedback.yml` | The feedback form testers fill in |
+
+**How the engine reads a formula:**
+
+1. **Normalize** the words: turn symbols a recognizer types (+, =, ²) into words, split merges ("4ac" → 4 a c), and
+   fix homophones ("pie" → pi). A format phrase ("as LaTeX") at the start or end is set aside.
+2. **Lex** the words into tokens: "the square root of", "all over", "end quantity", "union".
+3. **Enumerate** every reading. Some words could reach further or less far ("over" can take one term or everything
+   before it), and each choice gives a different reading.
+4. **Score** each reading. Grouping words like "all over" or "the quantity" settle it outright. Order of operations is
+   the default, so wider readings cost a little. A pause that falls at a reading's big boundary counts for it, but a
+   missing pause never counts against one. Matching a known formula from your course counts a lot.
+5. **Ask** when the best reading is under 70% likely. Otherwise write it.
+
+When you change the engine, run `node tests/run.js` before and after. The numbers should only go up. When a tester's
+report shows a miss, add it to `tests/cases.js` first, then fix it.
+
+## Feedback
+
+Use the page's **Send feedback** button. It fills in a GitHub issue with what you said, what was written, and what you
+marked. Or [open an issue](https://github.com/noahohstudio/spoken-math/issues/new?template=feedback.yml) with the "Feedback from trying it" form.
+
+## License
+
+MIT. See [LICENSE](LICENSE).

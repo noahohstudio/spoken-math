@@ -1,0 +1,1460 @@
+// SpokenMath: reads math the way people say it. Spoken words in; every way to read them out, ranked.
+//
+// "Three minus five over two" could be 3 − 5/2 or (3 − 5)/2. People don't reliably say which, so this never asks
+// for pauses or command words. It lists every reading the words allow, then weighs four kinds of evidence:
+//   1. Grouping words people already use: "all over", "the quantity", "end root", "power". These settle it outright.
+//   2. Order of operations, the default when nothing else speaks. Each wider reading costs a little.
+//   3. Pauses, as a hint: a pause that falls at a reading's big boundary counts for it. A missing pause never counts
+//      against anything.
+//   4. Context: a known formula from the field you're working in, or a recognisable piece of one.
+// When the best reading still isn't clearly ahead, it asks (the check) instead of guessing.
+//
+// Pipeline: normalize → lex → enumerate readings (a Pratt parser whose scope choices vary per token) → score → LaTeX,
+// paired with the words that made each part (\htmlClass{p pN}). Runs in the browser and in Node.
+(function (root, factory) {
+  const api = factory();
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  else root.SpokenMath = api;
+})(typeof self !== 'undefined' ? self : globalThis, function () {
+  'use strict';
+
+  // ── Words ───────────────────────────────────────────────────────────────────────────────────────────────────────
+  const ONES = { zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10,
+    eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19 };
+  const TENS = { twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90 };
+  const DENOMS = { half: 2, halves: 2, third: 3, thirds: 3, quarter: 4, quarters: 4, fourth: 4, fourths: 4, fifth: 5, fifths: 5,
+    sixth: 6, sixths: 6, eighth: 8, eighths: 8, tenth: 10, tenths: 10 };
+  const ORDS = { second: '2', third: '3', fourth: '4', fifth: '5', sixth: '6', seventh: '7', eighth: '8', ninth: '9', tenth: '10',
+    nth: 'n', kth: 'k', ith: 'i', jth: 'j', mth: 'm' };
+  // What recognizers type for a spoken letter or number (Chrome's habits, and plain homophones)
+  const SOUNDS = {
+    won: 'one', too: 'two', for: 'four', fore: 'four', ate: 'eight',
+    ay: 'a', bee: 'b', be: 'b', see: 'c', sea: 'c', cee: 'c', dee: 'd', eff: 'f', gee: 'g', jee: 'g', aitch: 'h', eye: 'i',
+    jay: 'j', kay: 'k', el: 'l', ell: 'l', em: 'm', en: 'n', pee: 'p', pea: 'p', cue: 'q', queue: 'q', are: 'r', ar: 'r',
+    ess: 's', es: 's', tea: 't', tee: 't', you: 'u', vee: 'v', ex: 'x', why: 'y', zee: 'z', zed: 'z',
+    ada: 'eta', ayda: 'eta', ita: 'eta', etta: 'eta', lamda: 'lambda', lamba: 'lambda', mew: 'mu', mue: 'mu', moo: 'mu',
+    new: 'nu', knew: 'nu', pie: 'pi', pye: 'pi', row: 'rho', roe: 'rho', fi: 'phi', fee: 'phi', fie: 'phi', fye: 'phi',
+    sigh: 'psi', kai: 'chi', tao: 'tau', sign: 'sine', sin: 'sine', cos: 'cosine', tan: 'tangent', cinch: 'sinh',
+    naught: 'naught', nought: 'naught', knot: 'naught',
+  };
+  const GREEK = { alpha: '\\alpha', beta: '\\beta', gamma: '\\gamma', delta: '\\Delta', epsilon: '\\varepsilon', zeta: '\\zeta',
+    eta: '\\eta', theta: '\\theta', iota: '\\iota', kappa: '\\kappa', lambda: '\\lambda', mu: '\\mu', nu: '\\nu', xi: '\\xi',
+    pi: '\\pi', rho: '\\rho', sigma: '\\sigma', tau: '\\tau', upsilon: '\\upsilon', phi: '\\phi', chi: '\\chi', psi: '\\psi',
+    omega: '\\omega', infinity: '\\infty' };
+  const GREEK_CAP = { gamma: '\\Gamma', delta: '\\Delta', theta: '\\Theta', lambda: '\\Lambda', xi: '\\Xi', pi: '\\Pi',
+    sigma: '\\Sigma', phi: '\\Phi', psi: '\\Psi', omega: '\\Omega' };
+  const GREEK_LOW = { delta: '\\delta' };
+  const FUNCS = { sine: '\\sin', cosine: '\\cos', cosign: '\\cos', tangent: '\\tan', secant: '\\sec', sec: '\\sec', cosecant: '\\csc',
+    csc: '\\csc', cotangent: '\\cot', cot: '\\cot', arcsine: '\\arcsin', arcsin: '\\arcsin', arccosine: '\\arccos', arccos: '\\arccos',
+    arctangent: '\\arctan', arctan: '\\arctan', sinh: '\\sinh', cosh: '\\cosh', tanh: '\\tanh', log: '\\log', logarithm: '\\log',
+    ln: '\\ln', exp: '\\exp', det: '\\det', determinant: '\\det' };
+  const FILLER = new Set(['the', 'um', 'uh', 'umm', 'uhh', 'er', 'erm', 'like', 'so', 'okay', 'ok', 'well', 'then', 'and', 'just',
+    'an', 'thing', 'mm', 'hmm', 'th']);
+  const KEEP_CAPS = new Set(['eta', 'pi', 'ln', 'log', 'sin', 'cos', 'tan', 'sec', 'cot', 'csc', 'exp', 'det', 'ok', 'phi', 'psi',
+    'chi', 'tau', 'rho', 'mu', 'nu', 'xi', 'and', 'the', 'of', 'to', 'by', 'is', 'as']);
+  const MERGES = new Set(['mc', 'pv', 'nrt', 'ir', 'mgh', 'mv', 'ma', 'bc', 'kq', 'rt', 'xy', 'dt']);
+
+  // Phrases, longest first. Each becomes one token: the unit the words-under-the-formula pair with.
+  const PHRASES = [];
+  const add = (k, props, ...list) => list.forEach((s) => PHRASES.push({ w: s.split(' '), k, props }));
+  add('REL', { op: '\\le' }, 'is less than or equal to', 'less than or equal to', 'is at most');
+  add('REL', { op: '\\ge' }, 'is greater than or equal to', 'greater than or equal to', 'is at least');
+  add('REL', { op: '<' }, 'is less than', 'less than');
+  add('REL', { op: '>' }, 'is greater than', 'greater than', 'is more than', 'more than');
+  add('REL', { op: '\\ne' }, 'is not equal to', 'not equal to', 'does not equal', 'not equals');
+  add('REL', { op: '\\approx' }, 'is approximately equal to', 'approximately equal to', 'approximately equals', 'is approximately',
+    'approximately', 'is about', 'roughly equals');
+  add('REL', { op: '\\propto' }, 'is proportional to', 'proportional to');
+  add('REL', { op: '=' }, 'is equal to', 'equal to', 'equals', 'equal', 'is');
+  add('PM', {}, 'plus or minus', 'plus minus');
+  add('MP', {}, 'minus or plus');
+  add('PLUS', {}, 'plus');
+  add('MINUS', {}, 'minus');
+  add('NEG', {}, 'the negative of', 'negative of', 'negative', 'the opposite of');
+  add('TIMES', {}, 'times', 'multiplied by');
+  add('DOT', {}, 'dot');
+  add('CROSS', {}, 'cross');
+  add('OVER', { all: true }, 'all over', 'all divided by', 'all of that over', 'all that over', 'the whole thing over',
+    'whole thing over', 'everything over', 'all of this over', 'all this over', 'all of it over');
+  add('OVER', {}, 'divided by', 'over');
+  add('SQ', { v: '2', all: true }, 'all squared', 'all of that squared', 'the whole thing squared', 'all that squared');
+  add('SQ', { v: '3', all: true }, 'all cubed', 'all of that cubed', 'the whole thing cubed');
+  add('SQ', { v: '2' }, 'squared');
+  add('SQ', { v: '3' }, 'cubed');
+  add('POW', { all: true }, 'all to the power of', 'all to the', 'all raised to the', 'all of that to the', 'the whole thing to the');
+  add('POW', {}, 'to the power of', 'raised to the power of', 'raised to the', 'to the power', 'raised to', 'to the');
+  add('POWEND', {}, 'power');
+  add('FACT', {}, 'factorial');
+  add('PRIME', { n: 2 }, 'double prime');
+  add('PRIME', { n: 1 }, 'prime');
+  add('ENDROOT', {}, 'end root', 'end the root', 'close root', 'end square root', 'end radical', 'end of root');
+  add('SQRT', { n: '3' }, 'the cube root of', 'cube root of', 'cube root');
+  add('SQRT', { n: '4' }, 'the fourth root of', 'fourth root of');
+  add('SQRT', { n: 'n' }, 'the nth root of', 'nth root of', 'the n th root of');
+  add('SQRT', { n: null }, 'the square root of', 'square root of', 'the square root', 'square root', 'the root of', 'root of', 'root');
+  add('CLOSE', {}, 'end quantity', 'close quantity', 'end the quantity', 'close paren', 'close parenthesis', 'close parentheses',
+    'right paren', 'close bracket', 'end paren', 'end parenthesis', 'end fraction', 'end the fraction', 'end absolute value',
+    'close absolute value', 'end absolute', 'end magnitude');
+  add('QUANT', { kind: 'quantity' }, 'the quantity', 'quantity');
+  add('QUANT', { kind: 'paren' }, 'open paren', 'open parenthesis', 'open parentheses', 'left paren', 'open bracket');
+  add('QUANT', { kind: 'frac' }, 'start fraction', 'begin fraction', 'the fraction', 'fraction');
+  add('ABS', {}, 'the absolute value of', 'absolute value of', 'absolute value', 'the magnitude of', 'magnitude of');
+  add('SUB', {}, 'sub', 'subscript', 'underscore');
+  add('NAUGHT', {}, 'naught', 'not');
+  add('ACC', { acc: 'bar' }, 'bar');
+  add('ACC', { acc: 'hat' }, 'hat');
+  add('ACC', { acc: 'tilde' }, 'tilde');
+  add('ACC', { acc: 'vec' }, 'vector');
+  add('ACCPRE', { acc: 'vec' }, 'the vector');
+  add('CHOOSE', {}, 'choose');
+  // Sets and probability: union, intersection, complement, expected value, variance
+  add('CUP', {}, 'union with', 'union', 'cup');
+  add('CAP', {}, 'intersected with', 'intersect with', 'intersection with', 'intersection', 'intersect', 'cap');
+  add('COMPPRE', {}, 'the complement of', 'complement of');
+  add('COMP', {}, 'complement', 'compliment');
+  add('FUNC', { tex: '\\operatorname{Var}' }, 'the variance of', 'variance of', 'var of', 'variance');
+  add('FUNC', { tex: '\\mathbb{E}' }, 'the expected value of', 'expected value of', 'the expectation of', 'expectation of', 'expected value');
+  add('GIVEN', {}, 'given');
+  add('DEG', {}, 'degrees', 'degree');
+  add('PCT', {}, 'percent');
+  add('OF', {}, 'of');
+  add('FROM', {}, 'from');
+  add('TO', {}, 'to', 'up to');
+  add('AS', {}, 'as');
+  add('APPROACH', {}, 'approaches', 'goes to', 'tends to', 'tends toward', 'going to', 'approaching', 'heads to');
+  add('INT', {}, 'the integral', 'integral', 'the definite integral');
+  add('SUM', { op: '\\sum' }, 'the sum', 'sum', 'the summation', 'summation');
+  add('SUM', { op: '\\prod' }, 'the product from', 'product from');
+  add('LIM', {}, 'the limit', 'limit', 'lim');
+  add('VAR', { name: '\\hbar', tex: '\\hbar' }, 'h bar');
+  add('FUNC', { tex: '\\cos' }, 'co sign', 'co sine');
+  add('FUNC', { tex: '\\arcsin' }, 'arc sine', 'inverse sine');
+  add('FUNC', { tex: '\\arccos' }, 'arc cosine', 'inverse cosine');
+  add('FUNC', { tex: '\\arctan' }, 'arc tangent', 'inverse tangent');
+  add('FUNC', { tex: '\\sinh' }, 'hyperbolic sine');
+  add('FUNC', { tex: '\\cosh' }, 'hyperbolic cosine');
+  add('FUNC', { tex: '\\tanh' }, 'hyperbolic tangent');
+  add('FUNC', { tex: '\\ln' }, 'natural log', 'natural logarithm', 'the natural log', 'l n');
+  add('FUNC', { tex: '\\det' }, 'the determinant of', 'determinant of');
+  add('FRACW', { n: '1', d: '2' }, 'a half', 'one half', 'half');
+  PHRASES.sort((a, b) => b.w.length - a.w.length);
+  const BY_FIRST = new Map();
+  for (const p of PHRASES) { if (!BY_FIRST.has(p.w[0])) BY_FIRST.set(p.w[0], []); BY_FIRST.get(p.w[0]).push(p); }
+
+  // ── 1. Normalize: symbols to words, a recognizer's merges split, homophones mapped, pauses marked ─────────────────
+  const SYM = [
+    [/(\d),(\d{3})/g, '$1$2'], [/\.\.\.|…/g, ' , '], [/[;:—]/g, ' , '], [/,/g, ' , '],
+    [/±/g, ' plus or minus '], [/∓/g, ' minus or plus '], [/≤|<=/g, ' less than or equal to '], [/≥|>=/g, ' greater than or equal to '],
+    [/≠|!=/g, ' not equal to '], [/≈/g, ' approximately equals '], [/</g, ' less than '], [/>/g, ' greater than '], [/=/g, ' equals '],
+    [/\+/g, ' plus '], [/[−–-]/g, ' minus '], [/[×*]/g, ' times '], [/·/g, ' dot '], [/[÷/]/g, ' over '], [/\^/g, ' to the '],
+    [/²/g, ' squared '], [/³/g, ' cubed '], [/√/g, ' square root of '], [/∛/g, ' cube root of '], [/π/g, ' pi '], [/∞/g, ' infinity '],
+    [/θ/g, ' theta '], [/μ/g, ' mu '], [/λ/g, ' lambda '], [/σ/g, ' sigma '], [/Δ/g, ' delta '], [/η/g, ' eta '],
+    [/\(/g, ' open paren '], [/\)/g, ' close paren '], [/_/g, ' sub '], [/!/g, ' factorial '], [/%/g, ' percent '], [/°/g, ' degrees '],
+    [/([A-Za-z])['’]/g, '$1 prime '], [/['’"“”?]/g, ' '], [/\.(?!\d)/g, ' '],
+  ];
+  const isLetterWord = (w) => /^[a-z]$/.test(w) || w in GREEK;
+
+  function splitWord(raw) {
+    // A recognizer's merges: "2x" → 2 x, "4ac" → 4 a c, "x2" → x 2, "PV" → P V, "nRT" → n R T, "dx" → d x, "dydx"
+    let m;
+    if ((m = /^(\d+(?:\.\d+)?)([a-zA-Z]{1,3})$/.exec(raw))) {
+      const rest = m[2].toLowerCase();
+      if (rest in GREEK || rest in ONES || FILLER.has(rest)) return [m[1], m[2]];
+      return [m[1], ...m[2].split('')];
+    }
+    if ((m = /^(\d+)(st|nd|rd|th)$/i.exec(raw))) return [m[1] + 'th'];
+    if ((m = /^([a-zA-Z])(\d)$/.exec(raw))) return [m[1], m[2]];
+    if ((m = /^d([a-z])d([a-z])$/i.exec(raw))) return ['d', m[1], 'd', m[2]];
+    if (/^d[xytuvrswzqp]$/.test(raw)) return ['d', raw[1]];
+    if (/^[A-Z]{2,4}$/.test(raw) && !KEEP_CAPS.has(raw.toLowerCase())) return raw.split('');
+    if (/^[a-z][A-Z]{1,3}$/.test(raw)) return raw.split('');
+    if (MERGES.has(raw.toLowerCase()) && !KEEP_CAPS.has(raw.toLowerCase())) return raw.split('');
+    return [raw];
+  }
+
+  // input: a typed string ("," and "…" are pauses), or speech: {words: [{w, t}]} with arrival times in ms
+  function normalize(input, cfg) {
+    const out = [];
+    const pushRaw = (text, pause, ms) => {
+      let s = ' ' + text + ' ';
+      for (const [re, rep] of SYM) s = s.replace(re, rep);
+      let first = true;
+      for (const piece of s.split(/\s+/).filter(Boolean)) {
+        for (const raw of splitWord(piece)) {
+          if (raw === ',') { out.push({ w: ',', raw: ',', pause: true, ms: null }); continue; }
+          let w = raw.toLowerCase();
+          const typedCap = cfg.typed && /^[A-Z]$/.test(raw);
+          if (w in SOUNDS) w = SOUNDS[w];
+          out.push({ w, raw, cap: typedCap, pause: first && pause, ms: first ? ms : null });
+          first = false;
+        }
+      }
+    };
+    if (typeof input === 'string') pushRaw(input, false, null);
+    else {
+      const ws = input.words || [];
+      ws.forEach((x, k) => {
+        const gap = k > 0 && x.t != null && ws[k - 1].t != null ? x.t - ws[k - 1].t : null;
+        pushRaw(x.w, gap != null && gap >= cfg.pauseMs, gap);
+      });
+    }
+    // typed pauses (",") mark the next word
+    for (let k = 0; k < out.length; k++) if (out[k].w === ',' && out[k + 1]) out[k + 1].pause = true;
+    return out;
+  }
+
+  // ── 2. Lex ──────────────────────────────────────────────────────────────────────────────────────────────────────
+  const PREFIXY = new Set(['REL', 'PLUS', 'MINUS', 'PM', 'MP', 'NEG', 'TIMES', 'DOT', 'CROSS', 'OVER', 'POW', 'SUB', 'QUANT', 'FROM',
+    'TO', 'OF', 'APPROACH', 'AS', 'GIVEN', 'CHOOSE', 'FUNC', 'SQRT', 'ABS', 'INT', 'SUM', 'LIM', 'DOP', 'CUP', 'CAP', 'COMPPRE']);
+
+  function lex(words, cfg) {
+    const toks = [], ignored = [];
+    let i = 0, pend = null, intOpen = 0;
+    const W = (k) => (words[k] ? words[k].w : undefined);
+    const letterAt = (k) => {
+      const w = W(k);
+      if (w === undefined) return null;
+      if (/^[a-z]$/.test(w)) { const nm = words[k].cap ? w.toUpperCase() : w; return { name: nm, tex: nm }; }
+      if (w in GREEK && w !== 'infinity') return { name: GREEK[w], tex: GREEK[w] };
+      return null;
+    };
+    function push(k, props, i0, i1) {
+      const t = Object.assign({ k }, props);
+      t.i = toks.length; t.w0 = i0; t.w1 = i1;
+      t.text = words.slice(i0, i1).map((x) => x.raw).filter((x) => x !== ',').join(' ');
+      const pw = pend || (words[i0] && words[i0].pause ? words[i0] : null);
+      t.pause = !!pw; t.pauseMs = pw && pw.ms != null ? pw.ms : null;
+      pend = null; toks.push(t); return t;
+    }
+    const carry = (k) => { if (words[k].pause && !pend) pend = words[k]; };
+
+    function readNumber(k) {
+      let w = W(k);
+      if (w === undefined) return null;
+      if (/^\d+(\.\d+)?$/.test(w)) {
+        let v = w, len = 1;
+        if (W(k + 1) === 'point' && /^\d+$/.test(W(k + 2) || '')) { v += '.' + W(k + 2); len = 3; }
+        return { v, len };
+      }
+      if (!(w in ONES) && !(w in TENS)) return null;
+      let total = 0, cur = 0, len = 0;
+      for (;;) {
+        const x = W(k + len);
+        if (x in ONES && (len === 0 || cur % 10 === 0 && cur >= 20 && ONES[x] < 10)) { cur += ONES[x]; len++; if (ONES[x] >= 10) break; continue; }
+        if (x in TENS && cur === 0) { cur += TENS[x]; len++; continue; }
+        if (x === 'hundred' && cur > 0) { cur *= 100; len++; continue; }
+        if (x === 'thousand' && cur > 0) { total += cur * 1000; cur = 0; len++; continue; }
+        break;
+      }
+      let v = String(total + cur);
+      if (W(k + len) === 'point') {
+        let d = '', j = k + len + 1;
+        while (W(j) in ONES && ONES[W(j)] < 10 || /^\d$/.test(W(j) || '')) { d += /^\d$/.test(W(j)) ? W(j) : ONES[W(j)]; j++; }
+        if (d) { v += '.' + d; len = j - k; }
+      }
+      return { v, len };
+    }
+
+    // "d y d x", "d y over d x", "d squared y d x squared", "d by d x", "partial f partial x"
+    function tryDeriv(k0) {
+      const isP = W(k0) === 'partial';
+      if (W(k0) !== 'd' && !isP) return null;
+      const D = isP ? 'partial' : 'd';
+      const two = (j) => W(j) === 'squared' || W(j) === '2' || W(j) === 'two';
+      const sep = (j) => (W(j) === 'by' || W(j) === 'over' ? 1 : 0);
+      let k = k0 + 1, order = 1;
+      if (two(k)) { order = 2; k++; }
+      let j = k + sep(k);
+      if (W(j) === D && letterAt(j + 1)) {
+        let len = j + 2 - k0; if (order === 2 && two(j + 2)) len++;
+        return { k: 'DOP', x: letterAt(j + 1), order, partial: isP, len };
+      }
+      const y = letterAt(k);
+      if (y) {
+        let j2 = k + 1; j2 += sep(j2);
+        if (W(j2) === D && letterAt(j2 + 1)) {
+          let len = j2 + 2 - k0; if (order === 2 && two(j2 + 2)) len++;
+          return { k: 'DFRAC', y, x: letterAt(j2 + 1), order, partial: isP, len };
+        }
+      }
+      return null;
+    }
+
+    while (i < words.length) {
+      const w = W(i);
+      if (w === ',') { if (!pend) pend = words[i]; i++; continue; }
+
+      // the differential that ends an integral: "… d x"
+      if (w === 'd' && intOpen > 0 && letterAt(i + 1) && !['d', 'by', 'over'].includes(W(i + 2)) || (w === 'd' && intOpen > 0 && letterAt(i + 1) && i + 2 >= words.length)) {
+        push('DVAR', { v: letterAt(i + 1) }, i, i + 2); intOpen--; i += 2; continue;
+      }
+      const dv = tryDeriv(i);
+      if (dv) { push(dv.k, dv, i, i + dv.len); i += dv.len; continue; }
+      if (w === 'derivative' || (w === 'the' && W(i + 1) === 'derivative')) {
+        const s = w === 'the' ? i + 1 : i;
+        if (W(s + 1) === 'of') { push('DOP', { x: { name: 'x', tex: 'x' }, order: 1, partial: false, assumed: true }, i, s + 2); i = s + 2; continue; }
+      }
+      // "capital T", "big sigma", "lowercase delta"
+      if (['capital', 'big', 'uppercase', 'upper'].includes(w)) {
+        const k = W(i + 1) === 'case' ? i + 2 : i + 1;
+        const x = W(k);
+        if (x && /^[a-z]$/.test(x)) { push('VAR', { name: x.toUpperCase(), tex: x.toUpperCase() }, i, k + 1); i = k + 1; continue; }
+        if (x in GREEK_CAP) { push('VAR', { name: GREEK_CAP[x], tex: GREEK_CAP[x] }, i, k + 1); i = k + 1; continue; }
+      }
+      if (['lowercase', 'lower', 'small', 'little'].includes(w)) {
+        const k = W(i + 1) === 'case' ? i + 2 : i + 1;
+        const x = W(k);
+        if (x && /^[a-z]$/.test(x)) { push('VAR', { name: x, tex: x }, i, k + 1); i = k + 1; continue; }
+        if (x in GREEK) { const tex = GREEK_LOW[x] || GREEK[x]; push('VAR', { name: tex, tex }, i, k + 1); i = k + 1; continue; }
+      }
+      // "log base two of"
+      if (w === 'log' && W(i + 1) === 'base') {
+        const n = readNumber(i + 2), l = letterAt(i + 2);
+        if (n || l) { const len = 2 + (n ? n.len : 1); push('FUNC', { tex: '\\log', base: n ? n.v : l.tex }, i, i + len); i += len; continue; }
+      }
+      // numbers, and "one half", "two thirds"
+      const num = readNumber(i);
+      if (num) {
+        const after = W(i + num.len), prev = toks[toks.length - 1];
+        if (after in DENOMS && !(prev && prev.k === 'POW') && !num.v.includes('.')) {
+          push('FRACW', { n: num.v, d: String(DENOMS[after]) }, i, i + num.len + 1); i += num.len + 1; continue;
+        }
+        push('NUM', { v: num.v }, i, i + num.len); i += num.len; continue;
+      }
+      // phrases, longest first
+      const cands = BY_FIRST.get(w);
+      let hit = null;
+      if (cands) for (const p of cands) if (p.w.every((x, k) => W(i + k) === x)) { hit = p; break; }
+      if (hit) {
+        const t = push(hit.k, Object.assign({}, hit.props), i, i + hit.w.length);
+        i += hit.w.length;
+        if (t.k === 'INT') intOpen++;
+        if (t.k === 'POW') {
+          // "to the third", "to the nth power", "to the 4th"
+          let o = W(i), ord = null, len = 1;
+          if (o in ORDS) ord = ORDS[o];
+          else if (/^\d+th$/.test(o || '')) ord = o.replace('th', '');
+          else if (letterAt(i) && W(i + 1) === 'th') { ord = letterAt(i).name; len = 2; }
+          if (ord != null) {
+            push(/^\d+$/.test(ord) ? 'NUM' : 'VAR', /^\d+$/.test(ord) ? { v: ord } : { name: ord, tex: ord }, i, i + len);
+            i += len;
+            const pw = W(i) === 'power';
+            push('POWEND', { synthetic: !pw }, i, pw ? i + 1 : i);
+            if (pw) i++;
+          }
+        }
+        continue;
+      }
+      if (w in FUNCS) { push('FUNC', { tex: FUNCS[w] }, i, i + 1); i++; continue; }
+      if (w in GREEK) { push('VAR', { name: GREEK[w], tex: GREEK[w] }, i, i + 1); i++; continue; }
+      if (/^[a-z]$/.test(w)) { const nm = words[i].cap ? w.toUpperCase() : w; push('VAR', { name: nm, tex: nm }, i, i + 1); i++; continue; }
+      if (FILLER.has(w)) { carry(i); i++; continue; }
+      ignored.push(words[i].raw); carry(i); i++;
+    }
+    return { toks: post(toks), ignored };
+  }
+
+  // ── Lexer clean-up: unary minus, functions that swallow "of" and "squared", "q one" as q₁, matching closers ───────
+  function post(toks) {
+    let out = [];
+    for (let k = 0; k < toks.length; k++) {
+      const t = toks[k], prev = out[out.length - 1], next = toks[k + 1];
+      if ((t.k === 'MINUS') && (!prev || PREFIXY.has(prev.k))) t.k = 'NEG';
+      if (t.k === 'FUNC') {
+        if (next && next.k === 'SQ' && !next.all && toks[k + 2] && ['VAR', 'NUM', 'OF', 'QUANT', 'SUBV'].includes(toks[k + 2].k)) {
+          t.pow = next.v; t.text += ' ' + next.text; t.w1 = next.w1; k++;
+        }
+        if (toks[k + 1] && toks[k + 1].k === 'OF') { t.of = true; t.text += ' ' + toks[k + 1].text; t.w1 = toks[k + 1].w1; k++; }
+      }
+      if (t.k === 'SQRT' && toks[k + 1] && toks[k + 1].k === 'OF') { t.text += ' ' + toks[k + 1].text; t.w1 = toks[k + 1].w1; k++; }
+      // a letter said with a digit is a subscript: "q one" → q₁, "x 2" → x₂
+      if (t.k === 'VAR' && next && next.k === 'NUM' && /^\d$/.test(next.v) && !next.pause && !['\\pi', '\\infty'].includes(t.name)
+        && !(prev && (prev.k === 'POW' || prev.k === 'SUB'))) {
+        t.k = 'SUBV'; t.sub = next.v; t.text += ' ' + next.text; t.w1 = next.w1; k++;
+      }
+      out.push(t);
+    }
+    // closers pair with their openers; an unpaired closer is dropped
+    const stack = [], drop = new Set();
+    out.forEach((t, k) => {
+      if (t.k === 'QUANT' || t.k === 'ABS') stack.push(k);
+      if (t.k === 'CLOSE') { if (stack.length) { const o = stack.pop(); out[o].closed = true; } else drop.add(k); }
+    });
+    const pair = (open, close) => {
+      const st = [];
+      out.forEach((t, k) => {
+        if (t.k === open) st.push(k);
+        if (t.k === close) { if (st.length) out[st.pop()].closed = true; else drop.add(k); }
+      });
+    };
+    pair('SQRT', 'ENDROOT');
+    pair('POW', 'POWEND');
+    out = out.filter((_, k) => !drop.has(k));
+    // the first "over" inside "start fraction … end fraction" is that fraction's bar
+    const fs = [];
+    out.forEach((t) => {
+      if (t.k === 'QUANT' || t.k === 'ABS') fs.push({ t, used: false });
+      else if (t.k === 'CLOSE') fs.pop();
+      else if (t.k === 'OVER' && fs.length && fs[fs.length - 1].t.kind === 'frac' && !fs[fs.length - 1].used) { t.inFrac = true; fs[fs.length - 1].used = true; }
+    });
+    // "the quantity a plus b over c": the first "over", "squared" or "to the" after an unclosed quantity takes the group
+    // which one: the first that comes after a pause, or else the last before the equals sign
+    out.forEach((t, k) => {
+      if (t.k !== 'QUANT' || t.closed || t.kind !== 'quantity') return;
+      const ops = [];
+      for (let j = k + 1; j < out.length; j++) {
+        const x = out[j];
+        if (x.k === 'REL' || x.k === 'QUANT') break;
+        if (x.k === 'OVER' || x.k === 'SQ' || x.k === 'POW') ops.push(x);
+      }
+      const pick = ops.find((x) => x.pause) || ops[ops.length - 1];
+      if (pick) pick.afterQuant = true;
+    });
+    out.forEach((t, k) => { t.i = k; t.laterPause = out.slice(k + 1).some((x) => x.pause); });
+    return out;
+  }
+
+  // Scope choices per token. t: tight (order of operations), m: one more term, w: wide (to the end of its group),
+  // p: to the next pause, c: closed by a word ("end root", "power", "end quantity").
+  function options(t, side) {
+    switch (t.k) {
+      case 'OVER': return side === 'L' ? (t.all || t.inFrac ? ['w'] : ['t', 'w']) : (t.inFrac ? ['w'] : ['t', 'm', 'w']);
+      case 'SQ': return t.all ? ['w'] : ['t', 'w'];
+      case 'POW': return side === 'L' ? (t.all ? ['w'] : ['t', 'w']) : (t.closed ? ['c'] : ['t', 'm', 'w']);
+      case 'SQRT': return t.closed ? ['c'] : ['t', 'm', 'w'];
+      case 'QUANT': case 'ABS': return t.closed ? ['c'] : t.laterPause ? ['w', 'p'] : ['w'];
+      case 'LIM': return ['w', 'm', 't'];
+      default: return ['t', 'm', 'w'];
+    }
+  }
+
+  // ── 3. Parse: one reading per set of choices ───────────────────────────────────────────────────────────────────
+  const OPS = new Set(['REL', 'PLUS', 'MINUS', 'PM', 'MP', 'TIMES', 'DOT', 'CROSS', 'CHOOSE', 'GIVEN', 'OVER', 'SQ', 'POW', 'FACT',
+    'PRIME', 'NAUGHT', 'ACC', 'DEG', 'PCT', 'SUB', 'OF', 'CUP', 'CAP', 'COMP']);
+  const STARTS = new Set(['NUM', 'VAR', 'SUBV', 'FRACW', 'QUANT', 'ABS', 'SQRT', 'FUNC', 'INT', 'SUM', 'LIM', 'DFRAC', 'DOP', 'ACCPRE', 'DVAR', 'COMPPRE']);
+  const BIG = new Set(['SQRT', 'FUNC', 'INT', 'SUM', 'LIM', 'DOP']);
+  const ADD = new Set(['PLUS', 'MINUS', 'PM', 'MP']);
+  const CLOSERS = new Set(['CLOSE', 'ENDROOT', 'POWEND']);
+  const BAD = { bad: true };
+  const OPTEX = { PLUS: '+', MINUS: '-', PM: '\\pm', MP: '\\mp', TIMES: '\\times', DOT: '\\cdot', CROSS: '\\times', CUP: '\\cup', CAP: '\\cap' };
+
+  function parse(tokens, choose, cfg) {
+    let pos = 0;
+    const st = { intDepth: 0, pauseStop: false, noOf: false };
+    // bounds of an integral, sum or limit end at "of", which there opens the body rather than applying a function
+    const bound = (rbp) => { const saved = st.noOf; st.noOf = true; try { return expr(rbp); } finally { st.noOf = saved; } };
+    const M = (t, side = '') => choose(t, side);
+    const mk = (type, tok, props) => Object.assign({ t: type, tok: tok ? tok.i : -1, extra: [] }, props);
+    const peek = (k) => tokens[pos] && tokens[pos].k === k;
+    const hole = () => mk('hole', null, {});
+    const expect = (k) => { if (!peek(k)) { if (cfg.partial && pos >= tokens.length) return null; throw BAD; } return tokens[pos++]; };
+
+    function lbpOf(n) {
+      switch (n.k) {
+        case 'REL': return 10;
+        case 'OVER': return M(n, 'L') === 'w' ? 15 : 60;
+        case 'GIVEN': return 22;
+        case 'PLUS': case 'MINUS': case 'PM': case 'MP': case 'CUP': return 40;
+        case 'TIMES': case 'DOT': case 'CROSS': case 'CAP': return 50;
+        case 'CHOOSE': return 55;
+        case 'SQ': return M(n) === 'w' ? 15 : 80;
+        case 'POW': return M(n, 'L') === 'w' ? 15 : 80;
+        case 'FACT': case 'DEG': case 'PCT': return 80;
+        case 'PRIME': case 'COMP': return 92;
+        case 'SUB': case 'NAUGHT': case 'ACC': return 95;
+        case 'OF': return st.noOf ? 0 : 90;
+        case 'DVAR': return st.intDepth > 0 ? 0 : 70;
+      }
+      if (STARTS.has(n.k)) return n.pause && cfg.pauses ? 45 : BIG.has(n.k) ? 62 : 70;
+      return 0;
+    }
+
+    function expr(rbp) {
+      const t = tokens[pos];
+      if (!t) { if (cfg.partial) return hole(); throw BAD; }
+      pos++;
+      let left = nud(t);
+      for (;;) {
+        const n = tokens[pos];
+        if (!n) break;
+        if (st.pauseStop && n.pause && !CLOSERS.has(n.k)) break;
+        const lb = lbpOf(n);
+        if (lb <= rbp) break;
+        if (OPS.has(n.k)) { pos++; left = led(n, left); }
+        else left = mk('mul', null, { a: left, b: expr(lb) });
+      }
+      return left;
+    }
+
+    function scoped(o, tight, wide = 15) {
+      if (o === 't') return expr(tight);
+      if (o === 'w') return expr(wide);
+      if (o === 'm') {
+        // the tight scope, then one more + or − term: "x plus h", "n minus one", "b squared minus four a c"
+        const l = expr(tight), n = tokens[pos];
+        if (!n || !ADD.has(n.k) || (st.pauseStop && n.pause)) throw BAD;
+        pos++;
+        return mk('bin', n, { op: OPTEX[n.k], a: l, b: expr(Math.max(tight, 41)) });
+      }
+      throw BAD;
+    }
+
+    function attachWide(g) {
+      for (;;) {
+        const n = tokens[pos];
+        if (!n) return g;
+        if (n.k === 'SQ' && M(n) === 'w') { pos++; g = mk('pow', n, { a: g, b: mk('num', null, { v: n.v }), sq: true }); continue; }
+        if (n.k === 'POW' && M(n, 'L') === 'w') { pos++; g = ledPow(n, g); continue; }
+        if (n.k === 'OVER' && M(n, 'L') === 'w') { pos++; g = ledOver(n, g); continue; }
+        return g;
+      }
+    }
+
+    function ledOver(t, left) { return mk('frac', t, { num: left, den: scoped(M(t, 'R'), 60, 15) }); }
+    function ledPow(t, left) {
+      const o = M(t, 'R');
+      let b;
+      if (o === 'c') { b = expr(5); const e = expect('POWEND'); return mk('pow', t, { a: left, b, extra: e ? [e.i] : [] }); }
+      b = scoped(o, 65, 15);
+      return mk('pow', t, { a: left, b });
+    }
+
+    function nud(t) {
+      switch (t.k) {
+        case 'NUM': return mk('num', t, { v: t.v });
+        case 'VAR': return mk('var', t, { name: t.name, tex: t.tex });
+        case 'SUBV': return mk('sub', t, { a: mk('var', null, { name: t.name, tex: t.tex }), b: mk('num', null, { v: t.sub }) });
+        case 'FRACW': return mk('frac', t, { num: mk('num', null, { v: t.n }), den: mk('num', null, { v: t.d }), word: true });
+        case 'NEG': return mk('neg', t, { a: expr(70) });
+        case 'PM': case 'MP': return mk('pmpre', t, { op: OPTEX[t.k], a: expr(70) });
+        case 'PLUS': return expr(70);
+        case 'DFRAC': return mk('dfrac', t, { y: t.y, x: t.x, order: t.order, partial: t.partial });
+        case 'DVAR': return mk('dvar', t, { v: t.v });
+        case 'ACCPRE': return mk('acc', t, { acc: t.acc, a: expr(96) });
+        case 'COMPPRE': return mk('comp', t, { a: expr(92) });
+        case 'QUANT': case 'ABS': {
+          const o = M(t), saved = st.pauseStop;
+          st.pauseStop = o === 'p' ? true : o === 'c' ? false : saved;
+          const inner = o === 'c' ? expr(5) : expr(t.kind === 'frac' ? 12 : 15);
+          st.pauseStop = saved;
+          if (o === 'p' && !(tokens[pos] && tokens[pos].pause)) throw BAD;
+          let g = mk(t.k === 'ABS' ? 'abs' : 'group', t, { a: inner, kind: t.kind });
+          if (o === 'c') { const e = expect('CLOSE'); if (e) g.extra.push(e.i); }
+          if (o !== 'c' && t.k === 'QUANT') g = attachWide(g);
+          return g;
+        }
+        case 'SQRT': {
+          const o = M(t);
+          const idx = t.n ? (/^\d+$/.test(t.n) ? mk('num', null, { v: t.n }) : mk('var', null, { name: t.n, tex: t.n })) : null;
+          if (o === 'c') {
+            const saved = st.pauseStop; st.pauseStop = false;
+            const a = expr(5); st.pauseStop = saved;
+            const e = expect('ENDROOT'); return mk('sqrt', t, { a, n: idx, extra: e ? [e.i] : [] });
+          }
+          return mk('sqrt', t, { a: scoped(o, 65, 15), n: idx });
+        }
+        case 'FUNC': return mk('func', t, { name: t.tex, pow: t.pow, base: t.base, of: t.of, a: scoped(M(t), 65, 15) });
+        case 'INT': {
+          const ex = [];
+          let lo = null, hi = null;
+          if (peek('FROM')) { ex.push(pos++); lo = bound(20); const e = expect('TO'); if (e) ex.push(e.i); hi = bound(20); }
+          if (peek('OF')) ex.push(pos++);
+          st.intDepth++;
+          const a = expr(12);
+          st.intDepth--;
+          let dv = null;
+          if (peek('DVAR')) { dv = tokens[pos].v; ex.push(pos++); }
+          return mk('int', t, { lo, hi, a, dv, extra: ex });
+        }
+        case 'SUM': {
+          const ex = [];
+          let lo = null, hi = null;
+          if (peek('FROM')) { ex.push(pos++); lo = bound(5); const e = expect('TO'); if (e) ex.push(e.i); hi = bound(20); }
+          if (peek('OF')) ex.push(pos++);
+          return mk('sum', t, { op: t.op, lo, hi, a: scoped(M(t), 65, 12), extra: ex });
+        }
+        case 'LIM': {
+          const ex = [];
+          if (peek('AS')) ex.push(pos++);
+          const v = bound(75);
+          const e = expect('APPROACH'); if (e) ex.push(e.i);
+          const to = bound(75);
+          if (peek('OF')) ex.push(pos++);
+          return mk('lim', t, { v, to, a: scoped(M(t), 65, 12), extra: ex });
+        }
+        case 'DOP': {
+          const ex = [];
+          if (peek('OF')) ex.push(pos++);
+          return mk('dop', t, { x: t.x, order: t.order, partial: t.partial, a: scoped(M(t), 65, 12), extra: ex });
+        }
+      }
+      if (cfg.partial && OPS.has(t.k)) { pos--; return led(tokens[pos++], hole()); }
+      throw BAD;
+    }
+
+    function led(t, left) {
+      switch (t.k) {
+        case 'REL': return mk('rel', t, { op: t.op, a: left, b: expr(10) });
+        case 'PLUS': case 'MINUS': case 'PM': case 'MP': return mk('bin', t, { op: OPTEX[t.k], a: left, b: expr(40) });
+        case 'TIMES': case 'DOT': case 'CROSS': return mk('bin', t, { op: OPTEX[t.k], times: t.k, a: left, b: expr(50) });
+        case 'CHOOSE': return mk('choose', t, { a: left, b: expr(55) });
+        case 'CUP': return mk('bin', t, { op: '\\cup', a: left, b: expr(40) });
+        case 'CAP': return mk('bin', t, { op: '\\cap', a: left, b: expr(50) });
+        case 'COMP': return mk('comp', t, { a: left });
+        case 'GIVEN': return mk('given', t, { a: left, b: expr(22) });
+        case 'OVER': return ledOver(t, left);
+        case 'SQ': return mk('pow', t, { a: left, b: mk('num', null, { v: t.v }), sq: true });
+        case 'POW': return ledPow(t, left);
+        case 'FACT': return mk('fact', t, { a: left });
+        case 'PRIME': return mk('prime', t, { a: left, n: t.n });
+        case 'NAUGHT': return mk('sub', t, { a: left, b: mk('num', null, { v: '0' }) });
+        case 'ACC': return mk('acc', t, { acc: t.acc, a: left });
+        case 'DEG': return mk('deg', t, { a: left });
+        case 'PCT': return mk('pct', t, { a: left });
+        case 'SUB': return mk('sub', t, { a: left, b: scoped(M(t), 96, 15) });
+        case 'OF': {
+          if (!['var', 'sub', 'prime', 'acc'].includes(left.t) || (left.t === 'var' && /^\\(pi|infty)$/.test(left.name))) throw BAD;
+          const o = M(t);
+          let a = scoped(o, 65, 15);
+          // "P of A union B" is P(A ∪ B): a union of a probability and a set means nothing, so the sets stay inside
+          if (o !== 'w') while (peek('CUP') || peek('CAP')) { const s = tokens[pos++]; a = mk('bin', s, { op: OPTEX[s.k], a, b: expr(65) }); }
+          // "P of X equals k equals …": with a second "equals" still to come, the first one is inside: P(X = k)
+          if (o === 't' && peek('REL') && tokens[pos].op === '=' && tokens.slice(pos + 1).some((x) => x.k === 'REL' && x.op === '=')) {
+            const r = tokens[pos++]; a = mk('rel', r, { op: '=', a, b: expr(65) });
+          }
+          if (o === 't' && peek('GIVEN')) { const g = tokens[pos++]; a = mk('given', g, { a, b: expr(65) }); }
+          return mk('apply', t, { f: left, a });
+        }
+      }
+      throw BAD;
+    }
+
+    const tree = expr(0);
+    if (pos < tokens.length) throw BAD;
+    return tree;
+  }
+
+  // Every reading: a depth-first walk over the choices the parse actually consults.
+  function enumerate(tokens, cfg, limit = 4000) {
+    const out = [];
+    let prefix = [];
+    for (let guard = 0; guard < limit; guard++) {
+      const trail = [], memo = new Map();
+      let k = 0;
+      const choose = (t, side) => {
+        const key = t.i + side;
+        if (memo.has(key)) return memo.get(key);
+        const opts = options(t, side);
+        const c = k < prefix.length ? prefix[k] : 0;
+        trail.push({ t, side, n: opts.length, c, opt: opts[c] }); k++;
+        memo.set(key, opts[c]);
+        return opts[c];
+      };
+      let tree = null;
+      try { tree = parse(tokens, choose, cfg); } catch (e) { if (!e || !e.bad) throw e; }
+      if (tree) out.push({ tree, trail: trail.map(({ t, side, opt }) => ({ t, side, opt })) });
+      let j = trail.length - 1;
+      while (j >= 0 && trail[j].c + 1 >= trail[j].n) j--;
+      if (j < 0) break;
+      prefix = trail.slice(0, j).map((x) => x.c).concat(trail[j].c + 1);
+    }
+    return out;
+  }
+
+  // ── 4. LaTeX ────────────────────────────────────────────────────────────────────────────────────────────────────
+  const kidsOf = (n) => ['a', 'b', 'num', 'den', 'lo', 'hi', 'n', 'f', 'v', 'to'].map((k) => n[k]).filter((x) => x && typeof x === 'object' && x.t);
+
+  function prec(n) {
+    switch (n.t) {
+      case 'rel': return 10;
+      case 'given': return 22;
+      case 'bin': return n.times || n.op === '\\cap' ? 50 : 40;
+      case 'neg': case 'pmpre': return 45;
+      case 'mul': return 70;
+      case 'group': return n.kind === 'paren' ? 100 : prec(n.a);
+      case 'func': return 65;
+      case 'int': case 'sum': case 'lim': case 'dop': return 30;
+      default: return 100;
+    }
+  }
+  const strip = (n) => (n.t === 'group' && n.kind !== 'paren' ? strip(n.a) : n);
+  const simpleArg = (n) => {
+    n = strip(n);
+    if (['num', 'var', 'sub', 'acc', 'dvar'].includes(n.t)) return true;
+    if (n.t === 'pow') return simpleArg(n.a) && ['num', 'var'].includes(strip(n.b).t);
+    if (n.t === 'mul') return simpleArg(n.a) && simpleArg(n.b);
+    return false;
+  };
+
+  function toTex(root, paired) {
+    const P = (n, s) => (paired && n.tok >= 0 ? `\\htmlClass{p p${n.tok}}{${s}}` : s);
+    const PB = (n, s) => (paired && n.tok >= 0 ? `\\mathbin{${P(n, s)}}` : s);
+    const PR = (n, s) => (paired && n.tok >= 0 ? `\\mathrel{${P(n, s)}}` : s);
+    const paren = (n, s) => (n.t === 'group' && n.tok >= 0 ? P(n, `\\left(${s}\\right)`) : `\\left(${s}\\right)`);
+    const wrapIf = (n, cond) => {
+      const inner = n.t === 'group' ? T(strip(n)) : T(n);
+      if (n.t === 'group' && n.kind === 'paren') return T(n);
+      return cond ? paren(n, inner) : (n.t === 'group' ? P(n, inner) : inner);
+    };
+    const atomic = (n) => { n = strip(n); return ['num', 'var', 'sub', 'acc', 'apply', 'abs', 'dfrac', 'hole', 'prime'].includes(n.t) && !(n.t === 'num' && n.v.startsWith('-')); };
+    function T(n) {
+      switch (n.t) {
+        case 'num': return P(n, n.v);
+        case 'var': return P(n, n.tex);
+        case 'hole': return paired ? '\\htmlClass{hole}{\\square}' : '\\square';
+        case 'group':
+          if (n.kind === 'paren') return P(n, `\\left(${T(n.a)}\\right)`);
+          return P(n, T(n.a));
+        case 'rel': return `${T(n.a)} ${PR(n, n.op)} ${T(n.b)}`;
+        case 'given': return `${T(n.a)} ${PR(n, '\\mid')} ${T(n.b)}`;
+        case 'bin': {
+          let op = n.op;
+          if (n.times === 'TIMES') {
+            const b = strip(n.b), a = strip(n.a);
+            op = (a.t === 'num' && (b.t === 'num' || (b.t === 'pow' && strip(b.a).t === 'num'))) ? '\\times' : '\\cdot';
+          }
+          const p = prec(n);
+          const L = wrapIf(n.a, prec(n.a) < p);
+          const rb = strip(n.b);
+          const bigR = ['int', 'sum', 'lim', 'dop'].includes(rb.t);
+          const R = wrapIf(n.b, (prec(n.b) < p && !bigR) || (prec(n.b) === p && (n.op === '-' || n.op === '\\pm' || n.op === '\\mp')) || rb.t === 'neg' || rb.t === 'pmpre');
+          return `${L} ${PB(n, op)} ${R}`;
+        }
+        case 'mul': {
+          const a = strip(n.a), b = strip(n.b);
+          const bigOp = (x) => ['int', 'sum', 'lim', 'dop'].includes(x.t);
+          const L = wrapIf(n.a, (prec(n.a) < 70 && a.t !== 'neg' && a.t !== 'func' && !bigOp(a)) || (a.t === 'func' && !BIGLIKE(b)) || bigOp(a));
+          const R = wrapIf(n.b, (prec(n.b) < 65 && !bigOp(b)) || b.t === 'neg' || b.t === 'pmpre');
+          const needDot = /[\d.]$/.test(stripMarks(L)) && /^[\d.]/.test(stripMarks(R));
+          return needDot ? `${L} \\cdot ${R}` : `${L} ${R}`;
+        }
+        case 'neg': return `${P(n, '-')}${wrapIf(n.a, prec(n.a) <= 45)}`;
+        case 'pmpre': return `${P(n, n.op)}${wrapIf(n.a, prec(n.a) <= 45)}`;
+        case 'frac': return P(n, `\\frac{${T(strip(n.num))}}{${T(strip(n.den))}}`);
+        case 'pow': {
+          const base = wrapIf(n.a, !atomic(n.a));
+          const e = T(strip(n.b));
+          return `${base}^{${P(n, e)}}`;
+        }
+        case 'sub': {
+          const base = wrapIf(n.a, !atomic(n.a));
+          const s = T(strip(n.b));
+          return n.tok >= 0 && n.a.tok < 0 ? P(n, `${base}_{${s}}`) : `${base}_{${P(n, s)}}`;
+        }
+        case 'sqrt': return P(n, n.n ? `\\sqrt[${T(n.n)}]{${T(strip(n.a))}}` : `\\sqrt{${T(strip(n.a))}}`);
+        case 'abs': return P(n, `\\left|${T(strip(n.a))}\\right|`);
+        case 'func': {
+          let name = n.name + (n.base ? `_{${n.base}}` : '') + (n.pow ? `^{${n.pow}}` : '');
+          const arg = strip(n.a);
+          if (n.name === '\\mathbb{E}') return `${P(n, name)}\\left[${T(arg)}\\right]`;
+          if (n.name === '\\operatorname{Var}') return `${P(n, name)}\\left(${T(arg)}\\right)`;
+          const body = simpleArg(arg) && !n.of ? ` ${T(arg)}` : simpleArg(arg) ? ` ${T(arg)}` : `\\left(${T(arg)}\\right)`;
+          return `${P(n, name)}${body}`;
+        }
+        case 'apply': return P(n, `${T(n.f)}\\left(${T(strip(n.a))}\\right)`);
+        case 'choose': return P(n, `\\binom{${T(strip(n.a))}}{${T(strip(n.b))}}`);
+        case 'fact': return `${wrapIf(n.a, !atomic(n.a))}${P(n, '!')}`;
+        case 'prime': return `${T(n.a)}${P(n, n.n === 2 ? "''" : "'")}`;
+        case 'comp': return `${wrapIf(n.a, !atomic(n.a))}^{${P(n, 'c')}}`;
+        case 'acc': return P(n, `\\${n.acc}{${T(strip(n.a))}}`);
+        case 'deg': return `${T(n.a)}${P(n, '^{\\circ}')}`;
+        case 'pct': return `${T(n.a)}${P(n, '\\%')}`;
+        case 'dvar': return P(n, `d${n.v.tex}`);
+        case 'dfrac': {
+          const d = n.partial ? '\\partial ' : 'd';
+          const o = n.order === 2 ? '^{2}' : '';
+          return P(n, `\\frac{${d}${o}${n.partial ? ' ' : ''}${n.y.tex}}{${d}${n.x.tex}${o}}`);
+        }
+        case 'dop': {
+          const d = n.partial ? '\\partial' : 'd';
+          const o = n.order === 2 ? '^{2}' : '';
+          const body = strip(n.a);
+          return `${P(n, `\\frac{${d}${o}}{${d} ${n.x.tex}${o}}`)} ${wrapIf(n.a, prec(body) < 70 && body.t !== 'func')}`;
+        }
+        case 'int': {
+          const lim = n.lo ? `_{${T(strip(n.lo))}}^{${T(strip(n.hi))}}` : '';
+          const dv = n.dv ? ` \\, ${paired ? `\\htmlClass{p p${n.extra[n.extra.length - 1]}}{d${n.dv.tex}}` : `d${n.dv.tex}`}` : '';
+          return `${P(n, `\\int${lim}`)} ${T(n.a)}${dv}`;
+        }
+        case 'sum': {
+          const lim = n.lo ? `_{${T(strip(n.lo))}}^{${T(strip(n.hi))}}` : '';
+          return `${P(n, `${n.op}${lim}`)} ${wrapIf(n.a, prec(n.a) <= 40)}`;
+        }
+        case 'lim': return `${P(n, `\\lim_{${T(n.v)} \\to ${T(n.to)}}`)} ${wrapIf(n.a, prec(n.a) <= 40)}`;
+      }
+      return '';
+    }
+    return T(root).replace(/\s+/g, ' ').trim();
+  }
+  const BIGLIKE = (n) => ['func', 'sqrt', 'int', 'sum', 'lim', 'dop'].includes(n.t);
+  const stripMarks = (s) => s.replace(/\\htmlClass\{[^}]*\}\{/g, '').replace(/\\math(bin|rel)\{/g, '').replace(/[{}]/g, '').trim();
+
+  // ── 4b. The other formats you can say: plain text (symbols that paste anywhere) and code (Python) ────────────────
+  const UNI = { alpha: 'α', beta: 'β', gamma: 'γ', Gamma: 'Γ', delta: 'δ', Delta: 'Δ', epsilon: 'ϵ', varepsilon: 'ε', zeta: 'ζ', eta: 'η',
+    theta: 'θ', Theta: 'Θ', iota: 'ι', kappa: 'κ', lambda: 'λ', Lambda: 'Λ', mu: 'μ', nu: 'ν', xi: 'ξ', Xi: 'Ξ', pi: 'π', Pi: 'Π', rho: 'ρ',
+    sigma: 'σ', Sigma: 'Σ', tau: 'τ', upsilon: 'υ', phi: 'φ', varphi: 'φ', Phi: 'Φ', chi: 'χ', psi: 'ψ', Psi: 'Ψ', omega: 'ω', Omega: 'Ω',
+    infty: '∞', hbar: 'ℏ', partial: '∂', nabla: '∇', ell: 'ℓ' };
+  const uni = (tex) => String(tex).replace(/\\([A-Za-z]+)/g, (m, g) => UNI[g] || g).replace(/\\mathbf\{?|[{}\\]/g, '');
+  const SUPS = { 0: '⁰', 1: '¹', 2: '²', 3: '³', 4: '⁴', 5: '⁵', 6: '⁶', 7: '⁷', 8: '⁸', 9: '⁹', '+': '⁺', '−': '⁻', '-': '⁻', n: 'ⁿ', i: 'ⁱ', '(': '⁽', ')': '⁾' };
+  const SUBS = { 0: '₀', 1: '₁', 2: '₂', 3: '₃', 4: '₄', 5: '₅', 6: '₆', 7: '₇', 8: '₈', 9: '₉', '+': '₊', '−': '₋', '-': '₋', a: 'ₐ', e: 'ₑ', o: 'ₒ',
+    x: 'ₓ', h: 'ₕ', k: 'ₖ', l: 'ₗ', m: 'ₘ', n: 'ₙ', p: 'ₚ', s: 'ₛ', t: 'ₜ', i: 'ᵢ', j: 'ⱼ', r: 'ᵣ', u: 'ᵤ', v: 'ᵥ' };
+  const script = (s, map) => ([...s].length && [...s].every((c) => map[c]) ? [...s].map((c) => map[c]).join('') : null);
+  const VULGAR = { '1/2': '½', '1/3': '⅓', '2/3': '⅔', '1/4': '¼', '3/4': '¾', '1/5': '⅕', '1/8': '⅛' };
+  const OPU = { '+': '+', '-': '−', '\\pm': '±', '\\mp': '∓', '\\times': '×', '\\cdot': '·', '\\cup': '∪', '\\cap': '∩' };
+  const RELU = { '=': '=', '<': '<', '>': '>', '\\le': '≤', '\\ge': '≥', '\\ne': '≠', '\\approx': '≈', '\\propto': '∝' };
+  const ACCU = { hat: '̂', bar: '̄', vec: '⃗', dot: '̇', ddot: '̈', tilde: '̃' };
+  const plainAtomic = (n) => { n = strip(n); return ['num', 'var', 'sub', 'acc', 'apply', 'abs', 'hole', 'prime', 'fact', 'dvar', 'choose'].includes(n.t) && !(n.t === 'num' && /^-/.test(n.v)); };
+
+  function toPlain(root) {
+    const W = (n, cond) => { if (n.t === 'group' && n.kind === 'paren') return PL(n); const s = PL(strip(n)); return cond ? `(${s})` : s; };
+    const texBit = (s, map, ch) => { const u = uni(s); return script(u, map) || `${ch}${u}`; };
+    const lim = (n) => {
+      if (!n.lo) return '';
+      const lo = PL(strip(n.lo)), hi = PL(strip(n.hi));
+      return (script(lo, SUBS) || `_(${lo})`) + (script(hi, SUPS) || `^(${hi})`);
+    };
+    function PL(n) {
+      switch (n.t) {
+        case 'num': return String(n.v).replace(/^-/, '−');
+        case 'var': return uni(n.tex);
+        case 'hole': return '□';
+        case 'group': return n.kind === 'paren' ? `(${PL(n.a)})` : PL(n.a);
+        case 'rel': return `${PL(n.a)} ${RELU[n.op] || uni(n.op)} ${PL(n.b)}`;
+        case 'given': return `${PL(n.a)} | ${PL(n.b)}`;
+        case 'bin': {
+          let op = OPU[n.op] || n.op;
+          if (n.times === 'TIMES') { const a = strip(n.a), b = strip(n.b); op = a.t === 'num' && (b.t === 'num' || (b.t === 'pow' && strip(b.a).t === 'num')) ? '×' : '·'; }
+          const p = prec(n), rb = strip(n.b);
+          return `${W(n.a, prec(n.a) < p)} ${op} ${W(n.b, prec(n.b) < p || (prec(n.b) === p && ['-', '\\pm', '\\mp'].includes(n.op)) || rb.t === 'neg' || rb.t === 'pmpre')}`;
+        }
+        case 'mul': {
+          const a = strip(n.a), b = strip(n.b);
+          const L = W(n.a, (prec(n.a) < 70 && a.t !== 'neg' && a.t !== 'func') || (a.t === 'frac' && !VULGAR[`${PL(a.num)}/${PL(a.den)}`]));
+          const R = W(n.b, prec(n.b) < 65 || b.t === 'neg' || b.t === 'pmpre' || b.t === 'frac');
+          const sep = /\d$/.test(L) && /^\d/.test(R) ? '·' : (a.t === 'func' || b.t === 'func' || b.t === 'int' || b.t === 'sum') ? ' ' : '';
+          return L + sep + R;
+        }
+        case 'neg': return '−' + W(n.a, prec(n.a) <= 45);
+        case 'pmpre': return (OPU[n.op] || '±') + W(n.a, prec(n.a) <= 45);
+        case 'frac': {
+          const nu = strip(n.num), de = strip(n.den), v = VULGAR[`${PL(nu)}/${PL(de)}`];
+          if (v && nu.t === 'num' && de.t === 'num') return v;
+          return `${W(n.num, !plainAtomic(nu) && !['pow', 'sqrt'].includes(nu.t))} / ${W(n.den, !plainAtomic(de) && !['pow', 'sqrt'].includes(de.t))}`;
+        }
+        case 'pow': {
+          const base = W(n.a, !plainAtomic(n.a)), e = PL(strip(n.b));
+          return base + (script(e, SUPS) || `^${plainAtomic(n.b) ? e : `(${e})`}`);
+        }
+        case 'sub': {
+          const base = W(n.a, !plainAtomic(n.a)), s = PL(strip(n.b));
+          return base + (script(s, SUBS) || `_${/^[\p{L}\p{N}]+$/u.test(s) ? s : `(${s})`}`);
+        }
+        case 'sqrt': {
+          const a = strip(n.a), inner = PL(a);
+          const rad = n.n ? ({ 3: '∛', 4: '∜' }[PL(n.n)] || `${script(PL(n.n), SUPS) || PL(n.n)}√`) : '√';
+          return rad + (plainAtomic(a) || a.t === 'pow' ? inner : `(${inner})`);
+        }
+        case 'abs': return `|${PL(strip(n.a))}|`;
+        case 'func': {
+          if (n.name === '\\mathbb{E}') return `E[${PL(strip(n.a))}]`;
+          if (n.name === '\\operatorname{Var}') return `Var(${PL(strip(n.a))})`;
+          let name = n.name.replace(/^\\/, '').replace(/^operatorname\{?|\}$/g, '');
+          if (n.base) name += texBit(n.base, SUBS, '_');
+          if (n.pow) name += texBit(n.pow, SUPS, '^');
+          const arg = strip(n.a);
+          return name + (simpleArg(arg) ? ' ' + PL(arg) : `(${PL(arg)})`);
+        }
+        case 'apply': return `${PL(n.f)}(${PL(strip(n.a))})`;
+        case 'choose': return `C(${PL(strip(n.a))}, ${PL(strip(n.b))})`;
+        case 'fact': return W(n.a, !plainAtomic(n.a)) + '!';
+        case 'prime': return PL(n.a) + (n.n === 2 ? '″' : '′');
+        case 'comp': return W(n.a, !plainAtomic(n.a)) + 'ᶜ';
+        case 'acc': { const s = PL(strip(n.a)); return [...s].length === 1 && ACCU[n.acc] ? s + ACCU[n.acc] : `${n.acc}(${s})`; }
+        case 'deg': return PL(n.a) + '°';
+        case 'pct': return PL(n.a) + '%';
+        case 'dvar': return 'd' + uni(n.v.tex);
+        case 'dfrac': { const d = n.partial ? '∂' : 'd', o = n.order === 2 ? '²' : ''; return `${d}${o}${uni(n.y.tex)}/${d}${uni(n.x.tex)}${o}`; }
+        case 'dop': { const d = n.partial ? '∂' : 'd', o = n.order === 2 ? '²' : ''; return `${d}${o}/${d}${uni(n.x.tex)}${o} ${W(n.a, prec(strip(n.a)) < 70)}`; }
+        case 'int': return `∫${lim(n)} ${PL(n.a)}${n.dv ? ' d' + uni(n.dv.tex) : ''}`;
+        case 'sum': return `${n.op === '\\prod' ? '∏' : '∑'}${lim(n)} ${W(n.a, prec(n.a) <= 40)}`;
+        case 'lim': return `lim(${PL(n.v)}→${PL(n.to)}) ${W(n.a, prec(n.a) <= 40)}`;
+      }
+      return '';
+    }
+    return PL(root).replace(/\s+/g, ' ').trim();
+  }
+
+  // Python: math for numbers, sympy (sp) for calculus. Names follow the Dictionary's example (eta = 1 - t_c / t_h).
+  function toCode(root) {
+    let pm = false;
+    const ident = (tex) => {
+      const t = String(tex);
+      if (t === 'e') return 'math.e';
+      if (t === '\\pi') return 'math.pi';
+      if (t === '\\infty') return 'math.inf';
+      return t.replace(/\\mathbf\{?|[{}]/g, '').replace(/\\([A-Za-z]+)/g, '$1');
+    };
+    const isName = (n) => { n = strip(n); return n.t === 'var' || n.t === 'sub' || n.t === 'acc' || n.t === 'prime'; };
+    const codeAtomic = (n) => { n = strip(n); return ['num', 'var', 'sub', 'acc', 'apply', 'abs', 'hole', 'prime', 'fact', 'choose', 'sqrt', 'func', 'dfrac', 'int', 'sum', 'lim'].includes(n.t) && !(n.t === 'num' && /^-/.test(n.v)); };
+    const W = (n, cond) => { const s = C(strip(n)); return cond ? `(${s})` : s; };
+    const FN = { '\\sin': 'math.sin', '\\cos': 'math.cos', '\\tan': 'math.tan', '\\arcsin': 'math.asin', '\\arccos': 'math.acos', '\\arctan': 'math.atan',
+      '\\sinh': 'math.sinh', '\\cosh': 'math.cosh', '\\tanh': 'math.tanh', '\\ln': 'math.log', '\\exp': 'math.exp', '\\det': 'np.linalg.det' };
+    const bound = (s) => s.replace(/math\.inf/g, 'sp.oo');
+    function C(n) {
+      switch (n.t) {
+        case 'num': return String(n.v);
+        case 'var': return ident(n.tex);
+        case 'hole': return '_';
+        case 'group': return n.kind === 'paren' ? `(${C(n.a)})` : C(n.a);
+        case 'rel': return `${C(n.a)} ${{ '=': '==', '<': '<', '>': '>', '\\le': '<=', '\\ge': '>=', '\\ne': '!=', '\\approx': '==' }[n.op] || '=='} ${C(n.b)}`;
+        case 'given': return `${C(n.a)}_given_${C(n.b)}`.toLowerCase();
+        case 'bin': {
+          if (n.op === '\\pm' || n.op === '\\mp') pm = true;
+          const op = { '+': '+', '-': '-', '\\pm': '+', '\\mp': '-', '\\times': '*', '\\cdot': '*', '\\cup': '|', '\\cap': '&' }[n.op] || n.op;
+          const p = prec(n), rb = strip(n.b);
+          return `${W(n.a, prec(n.a) < p)} ${op} ${W(n.b, prec(n.b) < p || (prec(n.b) === p && ['-', '\\pm', '\\mp'].includes(n.op)) || rb.t === 'neg')}`;
+        }
+        case 'mul': return `${W(n.a, prec(n.a) < 70 && strip(n.a).t !== 'neg')} * ${W(n.b, prec(n.b) < 65 || strip(n.b).t === 'neg')}`;
+        case 'neg': return '-' + W(n.a, prec(n.a) <= 45);
+        case 'pmpre': pm = true; return W(n.a, prec(n.a) <= 45);
+        case 'frac': return `${W(n.num, !codeAtomic(n.num))} / ${W(n.den, !codeAtomic(n.den))}`;
+        case 'pow': {
+          const a = strip(n.a);
+          if (a.t === 'var' && a.tex === 'e') return `math.exp(${C(strip(n.b))})`;
+          return `${W(n.a, !codeAtomic(n.a) || a.t === 'func')}**${W(n.b, !codeAtomic(n.b) || /^-/.test(C(strip(n.b))))}`;
+        }
+        case 'sub': return `${C(strip(n.a))}_${C(strip(n.b))}`.toLowerCase();
+        case 'sqrt': return n.n ? `${W(n.a, !codeAtomic(n.a))}**(1 / ${C(n.n)})` : `math.sqrt(${C(strip(n.a))})`;
+        case 'abs': return `abs(${C(strip(n.a))})`;
+        case 'func': {
+          const arg = C(strip(n.a));
+          let call;
+          if (n.name === '\\mathbb{E}') call = `np.mean(${arg})`;
+          else if (n.name === '\\operatorname{Var}') call = `np.var(${arg})`;
+          else if (n.name === '\\log') call = n.base ? `math.log(${arg}, ${uni(n.base)})` : `math.log10(${arg})`;
+          else if (n.name === '\\sec' || n.name === '\\csc' || n.name === '\\cot') call = `1 / math.${{ '\\sec': 'cos', '\\csc': 'sin', '\\cot': 'tan' }[n.name]}(${arg})`;
+          else call = `${FN[n.name] || n.name.replace(/^\\/, '')}(${arg})`;
+          return n.pow ? `${/^1 \//.test(call) ? `(${call})` : call}**${uni(n.pow)}` : call;
+        }
+        case 'apply': {
+          const a = strip(n.a);
+          if (a.t === 'given') return `${C(n.f)}_${C(a.a)}_given_${C(a.b)}`.toLowerCase();
+          return `${C(n.f)}(${C(a)})`;
+        }
+        case 'choose': return `math.comb(${C(strip(n.a))}, ${C(strip(n.b))})`;
+        case 'fact': return `math.factorial(${C(strip(n.a))})`;
+        case 'prime': return `${C(n.a)}${n.n === 2 ? '_double_prime' : '_prime'}`;
+        case 'comp': return `(omega - ${C(strip(n.a))})`;
+        case 'acc': return `${C(strip(n.a))}_${n.acc}`;
+        case 'deg': return `math.radians(${C(n.a)})`;
+        case 'pct': return `(${C(n.a)} / 100)`;
+        case 'dvar': return `d${ident(n.v.tex)}`;
+        case 'dfrac': return `sp.diff(${ident(n.y.tex)}, ${ident(n.x.tex)}${n.order === 2 ? ', 2' : ''})`;
+        case 'dop': return `sp.diff(${C(strip(n.a))}, ${ident(n.x.tex)}${n.order === 2 ? ', 2' : ''})`;
+        case 'int': {
+          const v = n.dv ? ident(n.dv.tex) : 'x';
+          return n.lo ? `sp.integrate(${C(n.a)}, (${v}, ${bound(C(strip(n.lo)))}, ${bound(C(strip(n.hi)))}))` : `sp.integrate(${C(n.a)}, ${v})`;
+        }
+        case 'sum': {
+          const fn = n.op === '\\prod' ? 'sp.product' : 'sp.summation';
+          if (!n.lo) return `${fn}(${C(n.a)})`;
+          const lo = strip(n.lo);
+          const [v, start] = lo.t === 'rel' ? [C(lo.a), C(lo.b)] : ['i', C(lo)];
+          return `${fn}(${C(n.a)}, (${v}, ${bound(start)}, ${bound(C(strip(n.hi)))}))`;
+        }
+        case 'lim': return `sp.limit(${C(n.a)}, ${C(n.v)}, ${bound(C(n.to))})`;
+      }
+      return '';
+    }
+    const r = strip(root);
+    // "x equals …" reads as an assignment; any other relation stays a comparison
+    const out = r.t === 'rel' && r.op === '=' && isName(r.a) ? `${C(strip(r.a))} = ${C(r.b)}` : C(r);
+    return out.replace(/\s+/g, ' ').trim() + (pm ? '  # ±: use - for the other root' : '');
+  }
+
+  // What gets typed, in the format you asked for (or the default)
+  // LaTeX the way a person types it: x^2 not x^{2}, 4ac not 4 a c (commands keep their space)
+  function tidyTex(s) {
+    s = s.replace(/([_^])\{([A-Za-z0-9])\}/g, '$1$2');
+    return s.replace(/(?<![_^])(\\[A-Za-z]+|[A-Za-z0-9])( +)(?=[A-Za-z0-9])/g, (m, a) => (a.startsWith('\\') ? m : a));
+  }
+  function formatOut(reading, format) {
+    if (format === 'latex') return tidyTex(reading.tex);
+    if (format === 'plain') return toPlain(reading.tree);
+    if (format === 'code') return toCode(reading.tree);
+    return reading.tex;   // an equation: the app makes a native one from it
+  }
+
+  // ── 5. Equivalence: structure first, then value at three random points ─────────────────────────────────────────
+  function canon(n, ci) {
+    if (!n) return '∅';
+    const nm = (s) => (ci ? String(s).toLowerCase() : String(s));
+    switch (n.t) {
+      case 'num': return 'n' + parseFloat(n.v);
+      case 'var': return 'v' + nm(n.name);
+      case 'group': return canon(n.a, ci);
+      case 'mul': case 'bin':
+        if (n.t === 'mul' || n.times) {
+          const fs = [];
+          const walk = (x) => { x = strip(x); if (x.t === 'mul' || (x.t === 'bin' && x.times)) { walk(x.a); walk(x.b); } else fs.push(canon(x, ci)); };
+          walk(n);
+          return '×(' + fs.sort().join(',') + ')';
+        }
+        return n.op + '(' + canon(n.a, ci) + ',' + canon(n.b, ci) + ')';
+      default: {
+        const extra = [n.op, n.name && nm(n.name), n.acc, n.v && n.v.name ? nm(n.v.name) : n.v, n.order, n.partial, n.pow, n.base,
+          n.x && nm(n.x.tex), n.y && nm(n.y.tex), n.dv && nm(n.dv.tex)].filter((x) => x != null && x !== false).join('|');
+        return n.t + '[' + extra + '](' + kidsOf(n).map((k) => canon(k, ci)).join(',') + ')';
+      }
+    }
+  }
+  function hashStr(s) { let h = 2166136261; for (let k = 0; k < s.length; k++) { h ^= s.charCodeAt(k); h = Math.imul(h, 16777619); } return h >>> 0; }
+  const val = (key, seed) => 0.6 + (hashStr(key + '#' + seed) % 100003) / 100003 * 1.8;
+  const FN = { '\\sin': Math.sin, '\\cos': Math.cos, '\\tan': Math.tan, '\\sec': (x) => 1 / Math.cos(x), '\\csc': (x) => 1 / Math.sin(x),
+    '\\cot': (x) => 1 / Math.tan(x), '\\arcsin': (x) => Math.asin(x / 3), '\\arccos': (x) => Math.acos(x / 3), '\\arctan': Math.atan,
+    '\\sinh': Math.sinh, '\\cosh': Math.cosh, '\\tanh': Math.tanh, '\\ln': Math.log, '\\log': Math.log10, '\\exp': Math.exp };
+  function evaluate(n, seed, ci) {
+    const E = (x) => evaluate(x, seed, ci);
+    switch (n.t) {
+      case 'num': return parseFloat(n.v);
+      case 'var': return val('v' + (ci ? n.name.toLowerCase() : n.name), seed);
+      case 'group': return E(n.a);
+      case 'bin': { if (n.op === '\\cup' || n.op === '\\cap') return val(canon(n, ci), seed); const a = E(n.a), b = E(n.b); return n.op === '+' || n.op === '\\pm' ? a + b : n.op === '-' || n.op === '\\mp' ? a - b : a * b; }
+      case 'mul': return E(n.a) * E(n.b);
+      case 'neg': return -E(n.a);
+      case 'pmpre': return E(n.a);
+      case 'frac': return E(n.num) / E(n.den);
+      case 'pow': return Math.pow(E(n.a), E(n.b));
+      case 'sqrt': return Math.pow(E(n.a), 1 / (n.n ? E(n.n) : 2));
+      case 'abs': return Math.abs(E(n.a));
+      case 'func': {
+        const f = FN[n.name];
+        if (!f) return val(canon(n, ci), seed);
+        let r = f(E(n.a));
+        if (n.base) r = Math.log(E(n.a)) / Math.log(parseFloat(n.base) || val('v' + n.base, seed));
+        return n.pow ? Math.pow(r, parseFloat(n.pow)) : r;
+      }
+      case 'apply': { const f = val(canon(n.f, ci), seed), x = E(n.a); return Math.sin(x * f * 1.7) + x * 0.37 + f; }
+      case 'given': return E(n.a) * 1.31 + E(n.b) * 0.53;
+      case 'deg': return E(n.a) * Math.PI / 180;
+      case 'pct': return E(n.a) / 100;
+      case 'hole': return NaN;
+      case 'rel': return NaN;
+      default: return val(canon(n, ci), seed);
+    }
+  }
+  function sig(n, ci) {
+    if (n.t === 'rel') return 'rel' + n.op + '[' + sig(n.a, ci) + '][' + sig(n.b, ci) + ']';
+    const v = [1, 2, 3].map((s) => evaluate(n, s, ci));
+    if (v.some((x) => !isFinite(x))) return 'S:' + canon(n, ci);
+    return v.map((x) => x.toPrecision(7)).join(',');
+  }
+  function compare(a, b) {
+    if (!a || !b) return 'miss';
+    a = strip(a); b = strip(b);
+    if (canon(a, true) === canon(b, true)) return 'exact';
+    if (sig(a, true) === sig(b, true)) return 'equal';
+    if (a.t === 'rel' && b.t === 'rel' && a.op === b.op && a.op === '=' && sig(a.a, true) === sig(b.b, true) && sig(a.b, true) === sig(b.a, true)) return 'equal';
+    return 'miss';
+  }
+
+  // ── 6. Known formulas: the context prior ───────────────────────────────────────────────────────────────────────
+  let LIB = [];
+  const CHUNKY = new Set(['frac', 'sqrt', 'pow', 'apply', 'func', 'sum', 'int', 'lim']);
+  function walk(n, fn) { fn(n); kidsOf(n).forEach((k) => walk(k, fn)); }
+  const size = (n) => { let c = 0; walk(n, () => c++); return c; };
+  function setLibrary(items) {
+    LIB = [];
+    for (const it of items) {
+      if (!it.canon) continue;
+      const r = interpret(it.canon, { context: false, pauses: false, typed: true });
+      if (!r.top) continue;
+      it.tree = r.top.tree;
+      const chunks = new Set();
+      walk(it.tree, (n) => { if (CHUNKY.has(n.t) && size(n) >= 6 && !(n.t === 'pow' && n.sq)) chunks.add(sig(n, true)); });
+      const casing = {};
+      walk(it.tree, (n) => { if (n.t === 'var') { const k = n.name.toLowerCase(); casing[k] = casing[k] && casing[k] !== n.name ? '?' : n.name; } });
+      if (it.known !== false) LIB.push({ id: it.id, name: it.name, field: it.field, tree: it.tree, sig: sig(strip(it.tree), true), chunks, casing });
+    }
+    return LIB;
+  }
+
+  // ── 7. Score: mode cost, pauses, context, plausibility. Softmax; ask when the best isn't clearly ahead ────────────
+  const DEFAULTS = { typed: false, partial: false, pauses: true, pauseMs: 350, context: true, field: 'All', over: 'term',
+    unsure: 'ask', askBelow: 0.7, temp: 0.5, wide: 0.3, widePost: 0.6, against: 0.8, pauseW: 1.2 };
+
+  function modeCost(c, cfg) {
+    const { t, side, opt } = c;
+    if (opt === 'c' || opt === 'p') return 0;
+    if (t.k === 'OVER' && side === 'L') {
+      if (t.all || t.inFrac) return 0;
+      if (t.afterQuant) return opt === 'w' ? 0 : cfg.against;
+      return (opt === 'w') === (cfg.over === 'all') ? 0 : cfg.wide;
+    }
+    if (t.afterQuant && (t.k === 'SQ' || (t.k === 'POW' && side === 'L'))) return opt === 'w' ? 0 : cfg.against;
+    if (t.k === 'OVER' && t.inFrac) return 0;
+    if ((t.k === 'SQ' || t.k === 'POW') && t.all && (side === 'L' || t.k === 'SQ')) return 0;
+    if (t.k === 'SQ' || (t.k === 'POW' && side === 'L')) return opt === 'w' ? cfg.widePost : 0;
+    if (t.k === 'QUANT' || t.k === 'ABS') return 0;
+    if (t.k === 'LIM') return opt === 'w' ? 0 : cfg.wide;
+    if (t.k === 'SUB') return opt === 't' ? 0 : opt === 'm' ? 0.4 : 0.6;
+    return opt === 't' ? 0 : cfg.wide;
+  }
+  const q = (t) => `‘${t.text}’`;
+  function modeReason(c, cfg) {
+    const { t, side, opt } = c;
+    if (t.k === 'OVER' && side === 'L') return opt === 'w' ? `${q(t)} takes everything before it` : t.afterQuant ? `${q(t)} ignores ‘the quantity’` : `${q(t)} takes only the term before it`;
+    if (t.k === 'OVER') return opt === 'w' ? `${q(t)} takes everything after it` : `${q(t)} takes the next two terms`;
+    if (t.k === 'SQ') return `${q(t)} covers everything before it`;
+    if (t.k === 'POW' && side === 'L') return `${q(t)} raises everything before it`;
+    if (t.k === 'POW') return opt === 'w' ? 'the exponent runs to the end' : 'the exponent takes two terms';
+    if (t.k === 'SQRT') return opt === 'w' ? 'the root runs to the end' : 'the root takes two terms';
+    if (t.k === 'SUB') return 'the subscript runs on';
+    if (t.k === 'LIM') return 'the limit takes only the next term';
+    return opt === 'w' ? `${q(t)} takes everything after it` : `${q(t)} takes two terms`;
+  }
+
+  function annotate(tree, nTok) {
+    const owner = new Array(nTok).fill(null);
+    // depth counts structure only: groups, limits, sums, integrals and d/dx wrap a part without splitting it
+    const CLEAR = new Set(['rel', 'group', 'lim', 'sum', 'int', 'dop']);
+    (function go(n, parent, depth) {
+      n.parent = parent; n.depth = depth;
+      if (n.tok >= 0) owner[n.tok] = n;
+      (n.extra || []).forEach((k) => { owner[k] = n; });
+      kidsOf(n).forEach((k) => go(k, n, depth + (CLEAR.has(n.t) ? 0 : 1)));
+    })(tree, null, 0);
+    return owner;
+  }
+  // how many words-worth of content a part holds; a limit's, sum's or integral's own words and bounds don't count
+  const WRAP = new Set(['lim', 'sum', 'int', 'dop']);
+  function spans(n) {
+    let c = WRAP.has(n.t) ? 0 : [n.tok, ...(n.extra || [])].filter((k) => k >= 0).length;
+    for (const k of kidsOf(n)) { spans(k); if (!WRAP.has(n.t) || k === n.a) c += k.span; }
+    n.span = c;
+  }
+  // a chain of + and − (or of ×) is one flat list: every boundary in it is as big as the chain
+  const chainOf = (n) => (n.t === 'bin' && !n.times ? 'add' : n.t === 'mul' || (n.t === 'bin' && n.times) ? 'mul' : null);
+  function climb(x) {
+    while (x && x.parent && chainOf(x) && chainOf(x.parent) === chainOf(x) && x.parent.a === x) x = x.parent;
+    return x;
+  }
+  function lca(a, b) {
+    if (!a || !b) return null;
+    const seen = new Set();
+    for (let x = a; x; x = x.parent) seen.add(x);
+    for (let x = b; x; x = x.parent) if (seen.has(x)) return x;
+    return null;
+  }
+  function plausibility(tree) {
+    const out = [];
+    walk(tree, (n) => {
+      const isOne = (x) => x && strip(x).t === 'num' && parseFloat(strip(x).v) === 1;
+      if (n.t === 'pow' && isOne(n.a)) out.push(['− squares a bare 1', -1.5]);
+      if (n.t === 'sqrt' && isOne(n.a)) out.push(['− takes the root of a bare 1', -1.5]);
+      if (n.t === 'frac' && isOne(n.den) && !n.word) out.push(['− divides by 1', -1.5]);
+      if (n.t === 'frac' && canon(n.num) === canon(n.den)) out.push(['− divides a thing by itself', -1.5]);
+      if (n.t === 'pow' && chainOf(n.a) === 'mul') out.push([n.sq ? '− squares a whole product' : '− raises a whole product', -0.6]);
+      if (n.t === 'pow' && WRAP.has(strip(n.a).t)) out.push(['− raises a whole derivative, sum or limit', -0.6]);
+      if (n.t === 'apply') { let inner = false; walk(n.a, (y) => { if (y !== n.a && y.t === 'apply' && canon(y.f, true) === canon(n.f, true)) inner = true; if (y === n.a && y.t === 'apply' && canon(y.f, true) === canon(n.f, true)) inner = true; }); if (inner) out.push(['− puts P of something inside another P', -1.5]); }
+      if (n.t === 'bin' && (n.op === '\\cup' || n.op === '\\cap') && [n.a, n.b].some((x) => ['apply', 'num', 'frac'].includes(strip(x).t))) out.push(['− takes a union or intersection of a number', -1.5]);
+      if (n.t === 'sub') { let deep = false; walk(n.b, (y) => { if (['frac', 'pow', 'sqrt', 'func', 'apply', 'int', 'sum', 'lim'].includes(y.t)) deep = true; }); if (deep) out.push(['− puts a fraction or power in a subscript', -1.0]); }
+    });
+    return out;
+  }
+  function casingOf(tree, lib) {
+    walk(tree, (n) => { if (n.t === 'var') { const c = lib.casing[n.name.toLowerCase()]; if (c && c !== '?') { n.name = c; n.tex = c; } } });
+  }
+
+  function rank(results, tokens, cfg) {
+    // one entry per distinct LaTeX, the cheapest way of getting there
+    const byTex = new Map();
+    for (const r of results) {
+      const tex = toTex(r.tree, false);
+      const cost = r.trail.reduce((s, c) => s + modeCost(c, cfg), 0);
+      const prev = byTex.get(tex);
+      if (!prev || cost < prev.cost) byTex.set(tex, { tree: r.tree, trail: r.trail, cost, tex });
+    }
+    const R = [...byTex.values()];
+    // pauses: how big a piece each pause separates. A pause is a boundary; the reading that puts a bigger boundary
+    // there fits it better. Measured as the span (in tokens) of the smallest part that holds both sides of the pause.
+    const gaps = cfg.pauses ? tokens.filter((t) => t.i > 0 && t.pause).map((t) => t.i) : [];
+    for (const r of R) {
+      const owner = annotate(r.tree, tokens.length);
+      spans(r.tree);
+      r.spans = gaps.map((g) => { const x = climb(lca(owner[g - 1], owner[g])); return x ? Math.max(1, x.span) : 1; });
+    }
+    const maxS = gaps.map((_, k) => Math.max(...R.map((r) => r.spans[k])));
+    const libs = cfg.context ? LIB.filter((l) => cfg.field === 'All' || l.field === cfg.field) : [];
+    for (const r of R) {
+      r.reasons = [];
+      r.parts = { mode: -r.cost, pause: 0, context: 0, plaus: 0 };
+      for (const c of r.trail) { const k = modeCost(c, cfg); if (k > 0) r.reasons.push({ s: -1, text: modeReason(c, cfg) }); }
+      if (r.cost === 0) r.reasons.unshift({ s: 0, text: 'order of operations' });
+      gaps.forEach((g, k) => {
+        const d = Math.log2(maxS[k] / r.spans[k]);
+        r.parts.pause -= cfg.pauseW * d;
+        const word = q(tokens[g]);
+        if (d < 0.05 && R.some((o) => o.spans[k] < maxS[k])) r.reasons.push({ s: 1, text: `fits the pause before ${word}` });
+        if (d >= 0.05) r.reasons.push({ s: -1, text: `the pause before ${word} splits a group` });
+      });
+      if (libs.length) {
+        const s = sig(strip(r.tree), true);
+        const full = libs.find((l) => l.sig === s);
+        if (full) { r.parts.context = 3; r.known = full; r.reasons.push({ s: 1, text: `known: ${full.name}` }); }
+        else {
+          let hits = 0, name = null;
+          walk(r.tree, (n) => {
+            if (hits >= 2 || !CHUNKY.has(n.t) || size(n) < 6 || (n.t === 'pow' && n.sq)) return;
+            const ns = sig(n, true), l = libs.find((x) => x.chunks.has(ns));
+            if (l) { hits++; name = name || l.name; }
+          });
+          if (hits) { r.parts.context = hits * (cfg.field === 'All' ? 0.5 : 1); r.reasons.push({ s: 1, text: `part of ${name}` }); }
+        }
+      }
+      for (const [text, v] of plausibility(r.tree)) { r.parts.plaus += v; r.reasons.push({ s: -1, text: text.slice(2) }); }
+      r.score = r.parts.mode + r.parts.pause + r.parts.context + r.parts.plaus;
+    }
+    // readings that come to the same value are one reading: merge them, keep the best-written one
+    R.sort((a, b) => b.score - a.score);
+    const groups = new Map();
+    for (const r of R) {
+      let key;
+      try { key = sig(strip(r.tree), false); } catch (e) { key = r.tex; }
+      if (key.includes('NaN') || key.startsWith('S:')) key = 'T:' + r.tex;
+      if (!groups.has(key)) groups.set(key, { ...r, same: [] });
+      else groups.get(key).same.push(r.tex);
+    }
+    const out = [...groups.values()];
+    const mx = Math.max(...out.map((r) => r.score));
+    const den = R.reduce((s, r) => s + Math.exp((r.score - mx) / cfg.temp), 0);
+    for (const g of out) {
+      const members = R.filter((r) => r.tex === g.tex || g.same.includes(r.tex));
+      g.p = members.reduce((s, r) => s + Math.exp((r.score - mx) / cfg.temp), 0) / den;
+    }
+    out.sort((a, b) => b.p - a.p);
+    for (const r of out) {
+      if (r.known) casingOf(r.tree, r.known);
+      r.tex = toTex(r.tree, false);
+      r.paired = toTex(r.tree, true);
+    }
+    return out;
+  }
+
+  // ── 8. The whole thing ──────────────────────────────────────────────────────────────────────────────────────────
+  // ── Say the format: "…, as LaTeX" or "as plain text, …". The engine hears the phrase at the start or the
+  // end, drops it, and writes that one formula that way. Only a whole phrase at an edge counts, so "the limit as x
+  // approaches 0" and the letters "a s" never match. Your own phrases can be added with setFormats.
+  const FORMAT_LABEL = { latex: 'LaTeX', equation: 'an equation', plain: 'plain text', code: 'code' };
+  const BUILTIN_FORMATS = [
+    ['latex', 'as latex', 'in latex', 'as latex code', 'as la tech', 'as lay tech', 'as la tec', 'as la tek', 'as latech', 'as lay tek', 'as la tex', 'as tex'],
+    ['equation', 'as an equation', 'as a equation', 'as equation', 'as a native equation', 'as an editable equation'],
+    ['plain', 'as plain text', 'in plain text', 'as plain', 'as text', 'as unicode'],
+    ['code', 'as code', 'as python', 'in python', 'as python code'],
+  ];
+  const fmtWord = (s) => String(s).toLowerCase().replace(/[^a-z0-9']/g, '');
+  let FORMATS = [];
+  function setFormats(custom = []) {
+    FORMATS = [];
+    for (const [format, ...phrases] of BUILTIN_FORMATS) for (const p of phrases) FORMATS.push({ words: p.split(' '), format, phrase: p });
+    for (const c of custom) {
+      const ws = String(c.phrase).split(/\s+/).map(fmtWord).filter(Boolean);
+      if (ws.length && FORMAT_LABEL[c.format]) FORMATS.push({ words: ws, format: c.format, phrase: c.phrase, custom: true, numbered: !!c.numbered });
+    }
+    FORMATS.sort((a, b) => b.words.length - a.words.length);   // longest first
+    return FORMATS;
+  }
+  setFormats();
+  function takeFormat(input, cfg) {
+    // the words, each with where it sits in the input, so the formula keeps its own spacing and pauses
+    let toks;
+    if (typeof input === 'string') {
+      toks = [];
+      const re = /[^\s,.;:!?…]+/g; let m;
+      while ((m = re.exec(input))) toks.push({ n: fmtWord(m[0]), s: m.index, e: m.index + m[0].length });
+    } else toks = (input.words || []).map((x, k) => ({ n: fmtWord(x.w), k }));
+    toks = toks.filter((t) => t.n);
+    const same = (a, b) => a.length === b.length && a.every((w, i) => w === b[i]);
+    const cut = (from, to, where, f) => {
+      const said = typeof input === 'string' ? input.slice(toks[from].s, toks[to].e) : input.words.slice(toks[from].k, toks[to].k + 1).map((x) => x.w).join(' ');
+      let rest;
+      if (typeof input === 'string') rest = where === 'after' ? input.slice(0, toks[from].s).replace(/[\s,.;:…]+$/, '') : input.slice(toks[to].e).replace(/^[\s,.;:…]+/, '');
+      else rest = { words: where === 'after' ? input.words.slice(0, toks[from].k) : input.words.slice(toks[to].k + 1) };
+      return { input: rest, held: false, format: { format: f.format, label: FORMAT_LABEL[f.format], said, phrase: f.phrase, where, custom: !!f.custom, numbered: !!f.numbered } };
+    };
+    const ns = toks.map((t) => t.n);
+    for (const f of FORMATS) {
+      const L = f.words.length;
+      if (ns.length > L && same(ns.slice(-L), f.words)) return cut(ns.length - L, ns.length - 1, 'after', f);
+      if (ns.length > L && same(ns.slice(0, L), f.words)) return cut(0, L - 1, 'before', f);
+      if (ns.length === L && same(ns, f.words)) return cut(0, L - 1, 'before', f);   // only the phrase: no formula
+    }
+    // While you're still talking, a phrase that's begun ("…, as", "as plain") is held back from the formula
+    if (cfg.partial) {
+      const begins = (ws) => FORMATS.some((f) => f.words.length > ws.length && same(f.words.slice(0, ws.length), ws));
+      for (let k = Math.min(3, ns.length); k >= 1; k--) {
+        const tail = ns.slice(-k);
+        if ((tail[0] === 'as' || k >= 2) && begins(tail)) {
+          const from = ns.length - k;
+          const rest = typeof input === 'string' ? input.slice(0, toks[from].s).replace(/[\s,.;:…]+$/, '') : { words: input.words.slice(0, toks[from].k) };
+          return { input: rest, held: true, format: null };
+        }
+      }
+    }
+    return { input, held: false, format: null };
+  }
+
+  function interpret(input, opts = {}) {
+    const cfg = Object.assign({}, DEFAULTS, opts);
+    const f = takeFormat(input, cfg);
+    const res = interpretCore(f.input, opts);
+    res.format = f.format; res.formatHeld = f.held;
+    if (f.format) res.cues.unshift(`‘${f.format.said}’ sets the format: ${f.format.label}, for this formula only`);
+    return res;
+  }
+
+  function interpretCore(input, opts = {}) {
+    const cfg = Object.assign({}, DEFAULTS, opts);
+    const words = normalize(input, cfg);
+    let { toks: tokens, ignored } = lex(words, cfg);
+    const base = { words, tokens, said: tokens.map((t) => t.text), ignored, cues: cues(tokens, cfg), readings: [], top: null, ask: false };
+    if (!tokens.length) return base;
+    let results = enumerate(tokens, cfg);
+    if (!results.length && !cfg.partial) {
+      // repair: drop words that couldn't fit ("of" after a number, a stray "from"), then try again
+      const keep = tokens.filter((t) => !['OF', 'FROM', 'TO', 'AS', 'APPROACH', 'POWEND', 'ENDROOT', 'CLOSE'].includes(t.k));
+      if (keep.length < tokens.length) {
+        tokens.filter((t) => !keep.includes(t)).forEach((t) => ignored.push(t.text));
+        keep.forEach((t, k) => { t.i = k; });
+        tokens = keep;
+        results = enumerate(tokens, cfg);
+        base.tokens = tokens; base.said = tokens.map((t) => t.text);
+      }
+    }
+    if (!results.length) return Object.assign(base, { error: 'Couldn’t read that as math' });
+    const readings = rank(results, tokens, cfg);
+    const top = readings[0];
+    const ask = cfg.unsure === 'ask' && !cfg.partial && readings.length > 1 && top.p < cfg.askBelow;
+    return Object.assign(base, { readings, top, ask });
+  }
+
+  // The grouping words and pauses heard, for the inspector
+  function cues(tokens, cfg) {
+    const out = [];
+    for (const t of tokens) {
+      if (t.k === 'OVER' && t.all) out.push(`${q(t)} puts everything before it on top`);
+      if (t.k === 'OVER' && t.inFrac) out.push(`${q(t)} is the bar of the fraction you opened`);
+      if (t.k === 'SQ' && t.all) out.push(`${q(t)} covers everything before it`);
+      if (t.k === 'POW' && t.all) out.push(`${q(t)} raises everything before it`);
+      if (t.k === 'QUANT') out.push(t.closed ? `${q(t)} opens a group you closed` : `${q(t)} opens a group`);
+      if (t.k === 'SQRT' && t.closed) out.push(`‘end root’ closes the root`);
+      if (t.k === 'POW' && t.closed) out.push(`the exponent is closed`);
+      if (t.k === 'SUBV') out.push(`${q(t)} reads as a subscript`);
+      if (cfg.pauses && t.i > 0 && t.pause) out.push(`pause before ${q(t)}${t.pauseMs != null ? ` (${Math.round(t.pauseMs)} ms)` : ''}`);
+    }
+    return out;
+  }
+
+  // ── Read-back: any reading in words that leave one meaning (ClearSpeak's habits: "the quantity", "all over",
+  // "end root", "power"). Used for Hear it, and for the check's "next time, say…".
+  const SMALL = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve'];
+  const numWords = (v) => (/^\d+$/.test(v) && +v <= 12 ? SMALL[+v] : String(v));
+  const nameOf = (tex) => {
+    const g = /^\\([A-Za-z]+)$/.exec(tex);
+    if (!g) return tex;
+    if (g[1] === 'infty') return 'infinity';
+    if (g[1] === 'varepsilon') return 'epsilon';
+    if (g[1] === 'hbar') return 'h bar';
+    return /^[A-Z]/.test(g[1]) && g[1] !== 'Delta' ? 'capital ' + g[1].toLowerCase() : g[1].toLowerCase();
+  };
+  const REL_WORDS = { '=': 'equals', '<': 'is less than', '>': 'is greater than', '\\le': 'is at most', '\\ge': 'is at least',
+    '\\ne': 'does not equal', '\\approx': 'is approximately', '\\propto': 'is proportional to' };
+  const OP_WORDS = { '+': 'plus', '-': 'minus', '\\pm': 'plus or minus', '\\mp': 'minus or plus', '\\times': 'times', '\\cdot': 'times', '\\cup': 'union', '\\cap': 'intersect' };
+  const FN_WORDS = { '\\operatorname{Var}': 'the variance of', '\\mathbb{E}': 'the expected value of', '\\sin': 'sine', '\\cos': 'cosine', '\\tan': 'tangent', '\\sec': 'secant', '\\csc': 'cosecant', '\\cot': 'cotangent',
+    '\\arcsin': 'arc sine', '\\arccos': 'arc cosine', '\\arctan': 'arc tangent', '\\sinh': 'hyperbolic sine', '\\cosh': 'hyperbolic cosine',
+    '\\tanh': 'hyperbolic tangent', '\\log': 'log', '\\ln': 'natural log', '\\exp': 'exp', '\\det': 'the determinant of' };
+  function speak(n, parent) {
+    const x = strip(n);
+    const S = (y) => speak(y, x);
+    const plain = (y) => { y = strip(y); return ['num', 'var', 'sub', 'acc', 'dfrac', 'apply', 'abs', 'prime', 'hole'].includes(y.t) || (y.t === 'pow' && plain(y.a) && plain(y.b)) || (y.t === 'mul' && plain(y.a) && plain(y.b)); };
+    const atom = (y) => { y = strip(y); return ['num', 'var', 'sub', 'acc', 'prime', 'hole'].includes(y.t); };
+    switch (x.t) {
+      case 'num': return numWords(x.v);
+      case 'var': return nameOf(x.tex);
+      case 'hole': return 'blank';
+      case 'sub': return atom(x.b) ? `${S(x.a)} sub ${S(x.b)}` : `${S(x.a)} sub the quantity ${S(x.b)}, end quantity`;
+      case 'rel': return `${S(x.a)} ${REL_WORDS[x.op] || 'equals'} ${S(x.b)}`;
+      case 'given': return `${S(x.a)} given ${S(x.b)}`;
+      case 'bin': {
+        const r = strip(x.b), l = strip(x.a);
+        const open = (y) => ['func', 'apply', 'sqrt', 'sub'].includes(y.t) || (y.t === 'pow' && !y.sq) || (y.t === 'frac' && !y.word) || (y.t === 'mul' && open(strip(y.b)));
+        const comma = !x.times && open(l) ? ',' : '';
+        const right = !WRAP.has(r.t) && ((prec(r) <= 40 && (x.op === '-' || x.op === '\\pm')) || (x.times && prec(r) < 50)) ? `the quantity ${S(x.b)}, end quantity` : S(x.b);
+        const left = x.times && prec(strip(x.a)) < 50 ? `the quantity ${S(x.a)}, end quantity` : S(x.a);
+        return `${left}${comma} ${OP_WORDS[x.op] || 'times'} ${right}`;
+      }
+      case 'mul': {
+        const w = (y) => (prec(strip(y)) < 65 && !['int', 'sum', 'lim', 'dop'].includes(strip(y).t) ? `the quantity ${S(y)}, end quantity` : S(y));
+        return `${w(x.a)} ${strip(x.b).t === 'num' ? 'times ' : ''}${w(x.b)}`;
+      }
+      case 'neg': return `negative ${prec(strip(x.a)) <= 45 ? `the quantity ${S(x.a)}, end quantity` : S(x.a)}`;
+      case 'pmpre': return `plus or minus ${S(x.a)}`;
+      case 'frac': {
+        if (x.word) return `${numWords(strip(x.num).v)} ${{ 2: 'half', 3: 'third', 4: 'quarter' }[strip(x.den).v] || 'over ' + numWords(strip(x.den).v)}`;
+        const inSum = parent && (parent.t === 'bin' && !parent.times || parent.t === 'neg');
+        const top = plain(x.num) ? S(x.num) : `the quantity ${S(x.num)}, all`;
+        const bottom = plain(x.den) ? S(x.den) : `the quantity ${S(x.den)}, end quantity`;
+        return `${inSum && plain(x.num) ? 'the fraction ' : ''}${top} over ${bottom}${inSum && plain(x.num) ? ', end fraction' : ''}`;
+      }
+      case 'pow': {
+        const base = atom(x.a) ? S(x.a) : `the quantity ${S(x.a)},`;
+        if (x.sq) return `${base} ${strip(x.b).v === '3' ? 'cubed' : 'squared'}`;
+        return atom(x.b) ? `${base} to the ${S(x.b)}` : `${base} to the ${S(x.b)} power`;
+      }
+      case 'sqrt': {
+        const which = x.n ? (strip(x.n).v === '3' ? 'cube root' : `${S(x.n)}th root`) : 'square root';
+        return atom(x.a) ? `the ${which} of ${S(x.a)}` : `the ${which} of ${S(x.a)}, end root`;
+      }
+      case 'abs': return `the absolute value of ${S(x.a)}, end absolute value`;
+      case 'func': {
+        const nm = (FN_WORDS[x.name] || x.name) + (x.pow ? (x.pow === '2' ? ' squared' : ` to the ${x.pow}`) : '') + (x.base ? ` base ${x.base}` : '');
+        return plain(x.a) ? `${nm} ${S(x.a)}` : `${nm} of the quantity ${S(x.a)}, end quantity`;
+      }
+      case 'apply': {
+        const a = strip(x.a);
+        if (a.t === 'given' && atom(a.a) && atom(a.b)) return `${S(x.f)} of ${S(a.a)} given ${S(a.b)}`;
+        return plain(a) && a.t !== 'mul' ? `${S(x.f)} of ${S(a)}` : `${S(x.f)} of the quantity ${S(a)}, end quantity`;
+      }
+      case 'choose': return `${S(x.a)} choose ${S(x.b)}`;
+      case 'fact': return `${S(x.a)} factorial`;
+      case 'prime': return `${S(x.a)} ${x.n === 2 ? 'double prime' : 'prime'}`;
+      case 'comp': return `${S(x.a)} complement`;
+      case 'acc': return `${S(x.a)} ${x.acc === 'vec' ? 'vector' : x.acc}`;
+      case 'deg': return `${S(x.a)} degrees`;
+      case 'pct': return `${S(x.a)} percent`;
+      case 'dvar': return `d ${nameOf(x.v.tex)}`;
+      case 'dfrac': {
+        const d = x.partial ? 'partial' : 'd', o = x.order === 2 ? ' squared' : '';
+        return `${d}${o} ${nameOf(x.y.tex)} ${d} ${nameOf(x.x.tex)}${o}`;
+      }
+      case 'dop': return `${x.partial ? 'partial' : 'd'} by ${x.partial ? 'partial' : 'd'} ${nameOf(x.x.tex)} of ${S(x.a)}`;
+      case 'int': return `the integral${x.lo ? ` from ${S(x.lo)} to ${S(x.hi)}` : ''} of ${S(x.a)}${x.dv ? ` d ${nameOf(x.dv.tex)}` : ''}`;
+      case 'sum': return `the ${x.op === '\\prod' ? 'product' : 'sum'}${x.lo ? ` from ${S(x.lo)} to ${S(x.hi)}` : ''} of ${S(x.a)}`;
+      case 'lim': return `the limit as ${S(x.v)} approaches ${S(x.to)} of ${S(x.a)}`;
+    }
+    return '';
+  }
+  const readBack = (tree) => speak(tree, null).replace(/\bthe the\b/g, 'the').replace(/\s+/g, ' ').replace(/ ,/g, ',').replace(/,(\s*,)+/g, ',').replace(/,\s*$/, '').trim();
+
+  // "the first one", "second", "two" → 0, 1; -1 if it isn't a choice
+  function choice(text) {
+    const s = ' ' + String(text).toLowerCase() + ' ';
+    if (/\b(first|one|1|top|left)\b/.test(s)) return 0;
+    if (/\b(second|two|2|other|right)\b/.test(s)) return 1;
+    if (/\b(third|three|3)\b/.test(s)) return 2;
+    return -1;
+  }
+
+  return { interpret, compare, setLibrary, setFormats, toTex, toPlain, toCode, formatOut, tidyTex, choice, readBack, normalize, lex, sig, canon, DEFAULTS,
+    FORMAT_LABEL, get library() { return LIB; }, get formats() { return FORMATS; } };
+});

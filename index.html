@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Spoken Math</title>
+<meta name="description" content="Say a formula out loud and see it written. A prototype for testing how people speak math.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><span class="logo" aria-hidden="true">∑</span><span>Spoken Math</span><span class="tag">prototype</span></div>
+  <div class="top-tools">
+    <label class="field"><span>Course</span>
+      <select id="field"><option value="All">Any</option><option>Algebra</option><option>Calculus</option><option>Physics</option><option selected>Probability</option><option>Chemistry</option></select>
+    </label>
+    <button class="btn ghost" id="settings-btn" aria-label="Settings"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg><span class="lbl">Settings</span></button>
+    <button class="btn" id="feedback-btn"><span class="lbl">Send&nbsp;</span>feedback<span class="count" id="count" hidden>0</span></button>
+  </div>
+</header>
+
+<main class="page">
+  <section class="intro" id="intro">
+    <h1>Say a formula. See it written.</h1>
+    <p>Hold <kbd>Space</kbd> (or tap the mic), say any formula the way you normally would, and let go. Then tell it whether it got it right. Every miss teaches it something.</p>
+    <p class="hint">Try “P of A given B equals P of A intersect B over P of B”, or “x equals negative b plus or minus the square root of b squared minus four a c, all over two a”. Add “as LaTeX” or “as code” to get it in that format.</p>
+  </section>
+  <ol class="log" id="log"></ol>
+</main>
+
+<div class="dock" id="dock">
+  <div class="above" id="above"></div>
+  <div class="controls">
+    <button class="mic" id="mic" aria-label="Talk"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg><span class="level" id="level"></span></button>
+    <form class="type" id="type" autocomplete="off"><input id="typed" placeholder="Or type what you’d say" spellcheck="false" aria-label="Type what you would say"><button class="btn" type="submit">Go</button></form>
+  </div>
+  <div class="status" id="status"></div>
+</div>
+
+<dialog class="sheet" id="settings">
+  <form method="dialog">
+    <h2>Settings</h2>
+    <label class="row"><span>Write formulas as</span>
+      <select id="style"><option value="equation">Math</option><option value="latex">LaTeX</option><option value="plain">Plain text</option><option value="code">Code (Python)</option></select></label>
+    <p class="fine">Or say it with one formula: “…, as LaTeX”, “as plain text, …”, “as code”.</p>
+    <label class="row"><span>When it isn’t sure</span>
+      <select id="unsure"><option value="ask">Ask me</option><option value="pick">Pick its best guess</option></select></label>
+    <label class="row"><span>Treat pauses as a hint</span>
+      <select id="pauses"><option value="1">Yes</option><option value="0">No</option></select></label>
+    <label class="row"><span>Your name or initials (optional)</span><input id="tester" placeholder="Shown in your feedback"></label>
+    <p class="fine">Voice uses your browser’s speech recognizer. Chrome sends the audio to Google to turn it into words; nothing is stored by this page except in your own browser.</p>
+    <div class="end"><button class="btn">Done</button></div>
+  </form>
+</dialog>
+
+<dialog class="sheet" id="feedback">
+  <form method="dialog">
+    <h2>Send feedback</h2>
+    <p id="fb-summary">Nothing to send yet. Say a few formulas first.</p>
+    <label class="row col"><span>Anything else? (what felt off, what you expected)</span><textarea id="fb-note" rows="3"></textarea></label>
+    <div class="fb-actions">
+      <button type="button" class="btn" id="fb-issue" hidden>Open a GitHub issue</button>
+      <button type="button" class="btn" id="fb-copy">Copy a report</button>
+      <button type="button" class="btn ghost" id="fb-download">Download your log</button>
+    </div>
+    <p class="fine" id="fb-how">Paste the report into a GitHub issue or a message, or attach the downloaded file. It has what you said, what was written, and what you marked.</p>
+    <div class="end"><button type="button" class="btn ghost danger" id="fb-clear">Clear my log</button><button class="btn">Close</button></div>
+  </form>
+</dialog>
+
+<script src="config.js"></script>
+<script src="tests/sim-voice.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+<script src="engine/engine.js"></script>
+<script src="engine/formulas.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

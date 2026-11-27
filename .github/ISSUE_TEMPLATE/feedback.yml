@@ -1,0 +1,39 @@
+name: Feedback from trying it
+description: What you said, what it wrote, and what you meant.
+title: "Feedback: "
+labels: ["feedback"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for trying it. The page's **Send feedback** button fills in the report below for you.
+        If you came here directly, open the page, say a few formulas, mark each one, then use **Send feedback → Copy a report** and paste it here.
+  - type: textarea
+    id: report
+    attributes:
+      label: Your report
+      description: What you said, what it wrote, whether it was right, and what you meant.
+      placeholder: Paste the report from the page here.
+    validations:
+      required: true
+  - type: input
+    id: course
+    attributes:
+      label: Course or field
+      placeholder: e.g. Probability, Calculus II, Thermodynamics
+  - type: input
+    id: browser
+    attributes:
+      label: Browser
+      placeholder: e.g. Chrome on a Mac, Safari on an iPhone
+  - type: textarea
+    id: expected
+    attributes:
+      label: Anything else?
+      description: What felt off, what you expected to happen, or a formula you wish it could do.
+  - type: checkboxes
+    id: consent
+    attributes:
+      label: Okay to use
+      options:
+        - label: The formulas and words in this report can be used to test and improve the engine.

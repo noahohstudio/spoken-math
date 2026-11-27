@@ -1,0 +1,79 @@
+// Runs every test phrasing through the engine, typed (speech recognition isn't in the loop), and prints how it did.
+//   node tests/run.js          the summary
+//   node tests/run.js -v       every phrasing, with the top readings
+// Use it before and after changing the engine: the numbers should only go up.
+const SM = require('../engine/engine.js');
+const { formulas } = require('../engine/formulas.js');
+const cases = require('./cases.js');
+const verbose = process.argv.includes('-v');
+
+SM.setLibrary(formulas);
+const tree = (canon) => { const r = SM.interpret(canon, { typed: true, context: false }); return r.top && r.top.tree; };
+const right = (r, t) => !!(r.top && t && SM.compare(r.top.tree, t) !== 'miss');
+const inCheck = (r, t) => r.readings.slice(0, 3).some((x) => SM.compare(x.tree, t) !== 'miss');
+const pct = (a) => (a.length ? `${Math.round((100 * a.filter(Boolean).length) / a.length)}%` : '–');
+const show = (ok, label, text, r) => {
+  if (!verbose && ok) return;
+  console.log(`  ${ok ? ' ok' : r.ask ? 'ASK' : 'BAD'} ${label.padEnd(12)} "${text}"`);
+  r.readings.slice(0, 3).forEach((x) => console.log(`        ${String(Math.round(x.p * 100)).padStart(3)}%  ${x.tex}`));
+};
+
+// 1. Known formulas, said naturally: with their field on, and with context off
+const clear = [], withCtx = [], noAsk = [], noCtx = [], byField = {};
+for (const f of formulas) {
+  const t = tree(f.canon);
+  clear.push(!!t);
+  if (!t) { console.log('  canon does not parse:', f.id); continue; }
+  for (const s of f.say) {
+    const a = SM.interpret(s, { typed: true, field: f.field });
+    const b = SM.interpret(s, { typed: true, context: false });
+    withCtx.push(right(a, t)); noAsk.push(right(a, t) && !a.ask); noCtx.push(right(b, t));
+    (byField[f.field] = byField[f.field] || []).push(right(a, t) && !a.ask);
+    show(right(a, t) && !a.ask, f.id, s, a);
+  }
+}
+
+// 2. Drills: cued ones should settle; uncued ones should ask, with the meaning among the options
+const cued = (s) => /,|quantity|all |end |power|fraction|paren/.test(s);
+const dCued = [], dAsk = [], dInCheck = [];
+for (const d of cases.drills) {
+  const t = tree(d.canon);
+  for (const s of d.say) {
+    const r = SM.interpret(s, { typed: true, field: 'All' });
+    if (cued(s)) { dCued.push(right(r, t) && !r.ask); show(right(r, t) && !r.ask, d.id, s, r); }
+    else { dAsk.push(r.ask); dInCheck.push(inCheck(r, t)); show(r.ask && inCheck(r, t), d.id, s, r); }
+  }
+}
+
+// 3. The lecture: as a professor said it
+const lec = [];
+for (const l of cases.lecture) {
+  const t = tree(l.canon);
+  for (const s of l.say) { const r = SM.interpret(s, { typed: true, field: 'All' }); lec.push(right(r, t) && !r.ask); show(right(r, t) && !r.ask, l.id, s, r); }
+}
+
+// 4. Say the format
+SM.setFormats(cases.mine);
+const fHeard = [], fRight = [], fClean = [];
+for (const c of cases.formats) {
+  const f = c.item && formulas.find((x) => x.id === c.item);
+  const r = SM.interpret(c.say, { typed: true, field: f ? f.field : 'All' });
+  const heard = r.format ? r.format.format : null;
+  if (c.format) { fHeard.push(heard === c.format); fRight.push(right(r, tree(f.canon)) && !r.ask); show(heard === c.format && right(r, tree(f.canon)) && !r.ask, `as ${c.format}`, c.say, r); }
+  else { fClean.push(!heard); show(!heard, 'no format', c.say, r); }
+}
+
+console.log('\nKnown formulas');
+console.log(`  clear phrasings parse ............ ${pct(clear)}`);
+console.log(`  said naturally, field on ......... ${pct(withCtx)} right, ${pct(noAsk)} with no check`);
+console.log(`  said naturally, context off ...... ${pct(noCtx)} right`);
+Object.entries(byField).forEach(([k, v]) => console.log(`    ${k.padEnd(12)} ${pct(v)} right with no check (n=${v.length})`));
+console.log('Drills (same words, two meanings)');
+console.log(`  with a pause or grouping word .... ${pct(dCued)} settle with no check (n=${dCued.length})`);
+console.log(`  with no cue ...................... asks ${pct(dAsk)}, the meaning offered ${pct(dInCheck)} (n=${dAsk.length})`);
+console.log('The lecture (as a professor said it)');
+console.log(`  right with no check .............. ${pct(lec)} (n=${lec.length})`);
+console.log('Say the format');
+console.log(`  heard ............................ ${pct(fHeard)} (n=${fHeard.length})`);
+console.log(`  formula still right .............. ${pct(fRight)}`);
+console.log(`  "as" in the math left alone ...... ${pct(fClean)} (n=${fClean.length})`);
