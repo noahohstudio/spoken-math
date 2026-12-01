@@ -38,11 +38,16 @@ textarea { width: 100%; resize: vertical; }
 .btn.small { font-size: 12.5px; padding: 5px 9px; }
 .count { background: var(--lav); color: #1a1a1a; border-radius: 999px; font-size: 11px; font-weight: 600; padding: 1px 6px; }
 
+/* who's holding the computer, once there's been more than one person */
+.who { font: 500 12.5px var(--sans); color: var(--faint); }
+.top-tools { margin-left: auto; }
+
 /* ── the page: a document */
 .page { max-width: 720px; margin: 0 auto; padding: 40px 24px 260px; }
-.intro h1 { font: 600 clamp(28px, 4.4vw, 38px)/1.15 var(--serif); letter-spacing: -.015em; margin: 18px 0 12px; }
-.intro p { color: var(--soft); margin: 0 0 8px; max-width: 60ch; font: 400 17px/1.6 var(--serif); }
-.intro .hint { font: 400 13.5px/1.55 var(--sans); color: var(--faint); }
+/* the empty page: one line, in the middle of the screen, the key sitting level with the words */
+.intro { position: fixed; inset: 0; display: grid; place-items: center; pointer-events: none; z-index: 1; padding: 0 16px; }
+.intro p { color: var(--faint); margin: 0; font: 400 18px/1 var(--serif); display: inline-flex; align-items: center; gap: .4em; white-space: nowrap; }
+.intro kbd { font-size: 13px; line-height: 1; padding: 4px 8px 3px; }
 .log { list-style: none; padding: 0; margin: 28px 0 0; display: flex; flex-direction: column; }
 
 /* one formula: set, your words under it, and whether it was right */
@@ -52,6 +57,8 @@ textarea { width: 100%; resize: vertical; }
 @keyframes arrive { from { background: var(--lav-12); } to { background: transparent; } }
 .entry .meta { display: flex; justify-content: space-between; gap: 8px; color: var(--faint); font-size: 12px; }
 .entry .meta .as { color: var(--lav); font-weight: 500; }
+.entry .meta .course { color: var(--soft); }
+.entry .meta .course + .as { margin-left: 10px; }
 .f-eq { font-size: 22px; text-align: center; padding: 10px 4px 4px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; color: var(--ink); }
 .f-eq .katex-display { margin: 0; }
 .f-said { text-align: center; color: var(--faint); font-size: 13px; line-height: 1.7; }

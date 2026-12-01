@@ -3,10 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Spoken Math</title>
+<title>Math</title>
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#191816">
-<meta name="description" content="Say a formula out loud and see it written. A prototype for testing how people speak math.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&display=swap">
@@ -15,19 +14,16 @@
 </head>
 <body>
 <header class="top">
-  <div class="brand"><span class="logo" aria-hidden="true">∑</span><span>Spoken Math</span><span class="tag">prototype</span></div>
+  <div class="who" id="who" hidden></div>
   <div class="top-tools">
-    <label class="field"><span>Course</span>
-      <select id="field"><option value="All">Any</option><option>Algebra</option><option>Calculus</option><option>Physics</option><option selected>Probability</option><option>Chemistry</option></select>
-    </label>
-    <button class="btn ghost" id="settings-btn" aria-label="Settings"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg><span class="lbl">Settings</span></button>
-    <button class="btn" id="feedback-btn"><span class="lbl">Send&nbsp;</span>feedback<span class="count" id="count" hidden>0</span></button>
+    <button class="btn ghost" id="next-btn" title="Clear the page for the next person. Their formulas stay in the log.">Next person</button>
+    <button class="btn ghost" id="feedback-btn">Log<span class="count" id="count" hidden>0</span></button>
+    <button class="btn ghost" id="settings-btn" aria-label="Settings"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg></button>
   </div>
 </header>
 
 <main class="page">
   <section class="intro" id="intro">
-    <h1>Say a formula. See it written.</h1>
     <p>Hold <kbd>Space</kbd> to talk.</p>
   </section>
   <ol class="log" id="log"></ol>
@@ -53,7 +49,6 @@
     <div class="row"><span>What it learned from your answers</span><button type="button" class="btn small" id="forget">Forget</button></div>
     <label class="row"><span>Treat pauses as a hint</span>
       <select id="pauses"><option value="1">Yes</option><option value="0">No</option></select></label>
-    <label class="row"><span>Your name or initials (optional)</span><input id="tester" placeholder="Shown in your feedback"></label>
     <p class="fine">Voice uses your browser’s speech recognizer. Chrome sends the audio to Google to turn it into words; nothing is stored by this page except in your own browser.</p>
     <div class="end"><button class="btn">Done</button></div>
   </form>
@@ -61,16 +56,16 @@
 
 <dialog class="sheet" id="feedback">
   <form method="dialog">
-    <h2>Send feedback</h2>
-    <p id="fb-summary">Nothing to send yet. Say a few formulas first.</p>
-    <label class="row col"><span>Anything else? (what felt off, what you expected)</span><textarea id="fb-note" rows="3"></textarea></label>
+    <h2>Log</h2>
+    <p id="fb-summary">Nothing yet.</p>
+    <label class="row col"><span>Notes</span><textarea id="fb-note" rows="3"></textarea></label>
     <div class="fb-actions">
       <button type="button" class="btn" id="fb-issue" hidden>Open a GitHub issue</button>
       <button type="button" class="btn" id="fb-copy">Copy a report</button>
       <button type="button" class="btn ghost" id="fb-download">Download your log</button>
     </div>
     <p class="fine" id="fb-how">Paste the report into a GitHub issue or a message, or attach the downloaded file. It has what you said, what was written, and what you marked.</p>
-    <div class="end"><button type="button" class="btn ghost danger" id="fb-clear">Clear my log</button><button class="btn">Close</button></div>
+    <div class="end"><button type="button" class="btn ghost danger" id="fb-clear">Clear the log</button><button class="btn">Close</button></div>
   </form>
 </dialog>
 

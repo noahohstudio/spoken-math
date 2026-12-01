@@ -1,6 +1,6 @@
-# Spoken Math
+# spoken-math
 
-Say a formula out loud and see it written.
+An engine that writes the math you say.
 
 This is an early prototype for testing how people speak math. Say "x equals negative b plus or minus the square root
 of b squared minus four a c, all over two a" and it writes the quadratic formula. Say "P of A given B equals P of A
@@ -16,15 +16,16 @@ what to fix next.
 
 ## Try it
 
-**[Open Spoken Math](https://noahohstudio.github.io/spoken-math/)** in **Chrome** or **Safari** on a computer. Phones should work too (tap the mic), but they're less tested.
+**[Open the page](https://noahohstudio.github.io/spoken-math/)** in **Chrome** or **Safari** on a computer. Phones should work too (tap the bar), but they're less tested.
 
-1. **Hold Space and say a formula**, the way you normally would. Let go when you're done. You can also tap the mic, or
+1. **Hold Space and say a formula**, the way you normally would. Let go when you're done. You can also tap the bar, or
    type what you'd say.
 2. **Watch it form as you talk.** When you let go, it's written in the list.
 3. **Mark it.** Tap **Yes** if it's what you meant, or **Not quite** if it isn't. For "not quite", pick what you meant
    from its other guesses, or say it in words or LaTeX.
-4. **Send feedback** (top right) when you're done. Copy the report into a GitHub issue or a message, or download your
-   log and attach it.
+4. **Next person** (top right) clears the page when you hand the computer to someone else. Their formulas stay in the
+   log, and nothing it learned from the last person carries over.
+5. **Log** (top right) has everyone's formulas: copy a report, or download the log.
 
 The first time, your browser asks to use the microphone. Allow it.
 
@@ -48,7 +49,8 @@ Say formulas from your own courses, the way you'd say them to a classmate. Some 
 - "the integral from zero to one of x squared d x"
 - "three minus five over two", then the same with a pause after "three"
 
-Pick your course at the top. It helps the engine guess, because it knows common formulas from each field.
+There's no course to pick. The engine tells the course itself, from the formulas it knows, telltale words ("given",
+"choose", "integral") and the last few formulas, and shows its guess on each one.
 
 ### Say the format
 
@@ -70,12 +72,17 @@ Run them with `node tests/run.js`.
 
 | Test | Result |
 |---|---|
-| Common formulas, said naturally, course picked | 88% right with no check (algebra, calculus, physics, chemistry 100%; probability 62%) |
-| The same, with no course | 73% right |
+| Common formulas, said naturally | 88% right with no check (algebra, calculus, physics, chemistry 100%; probability 62%) |
+| The course, told from the words alone | 95% right (39 of 41) |
+| The same formulas with known formulas switched off | 73% right |
 | Ambiguous phrases with a pause or a grouping word ("all over") | 100% settle with no check |
 | Ambiguous phrases with no cue | It stops to ask 10% of the time; otherwise it writes its best guess and offers the other. The right meaning is always written or one tap away |
 | Formulas as a professor actually said them in a lecture | 38% right with no check |
 | Formats said with a formula ("…, as LaTeX") | 100% heard, and the formula still right |
+| The same 56 formulas said messily: fillers, hedges ("I think it's"), stutters, restarts, corrections ("cubed, I mean, squared"), mishearings | 87% right with no check (42% before the speech cleanup); 0 crashes in 1,320 tries |
+| Sloppy or plain wrong phrases ("plus times three", "x squared equals negative one") | 38 of 40 refused or written as said |
+
+The messy-speech numbers come from `node tests/stress.js` (add `--raw` to see the engine without its speech cleanup).
 
 ### What it gets wrong (known gaps)
 
@@ -86,16 +93,18 @@ Run them with `node tests/run.js`.
 - **Long probability formulas** like the binomial and Poisson distributions, and the normal density, when said
   naturally.
 - **"And" and "or" as intersection and union.** Say "intersect" and "union" for now.
-- **Not yet:** matrices, vectors beyond "the vector v", units, chemistry notation, piecewise functions, and fixing a
-  formula by voice ("no, all over two a").
-- **Capital letters.** Speech recognizers don't hear case, so "P of A" can come out as "p of a". Pick your course so
-  the engine can match known formulas.
+- **Pauses in odd places.** A pause in the middle of a name ("m … one") can split it.
+- **Corrections that don't say what they replace.** "y, no, x" and "cubed, I mean, squared" work; "no, all over two a"
+  doesn't yet.
+- **Not yet:** matrices, vectors beyond "the vector v", units, chemistry notation and piecewise functions.
+- **Capital letters.** Speech recognizers don't hear case, so "P of A" can come out as "p of a". Matching a known
+  formula fixes the case.
 
 ## Privacy
 
 Everything you do stays in your browser until you choose to send it. In Chrome, voice goes through the browser's
 built-in speech recognizer, which sends the audio to Google to turn it into words. Safari uses Apple's speech recognition. This page
-doesn't store or send anything itself. Your log lives in your browser's storage; **Clear my log** in Send feedback
+doesn't store or send anything itself. Your log lives in your browser's storage; **Clear the log** in Log
 removes it.
 
 ## For people improving it
@@ -110,6 +119,7 @@ formulas.
 | `engine/engine.js` | The engine. Runs in the browser and in Node |
 | `engine/formulas.js` | The formulas it already knows, by course. Add your course's here |
 | `tests/cases.js`, `tests/run.js` | Test cases and the runner: `node tests/run.js` (add `-v` to see every phrasing) |
+| `tests/stress.js` | The stress test: every formula said with fillers, pauses, stutters, corrections and mishearings, plus sloppy and wrong phrases (`--json FILE` saves every try) |
 | `tests/sim-voice.js` | A scripted voice, for trying the voice path without a microphone: open `index.html?voice=sim` |
 | `.github/ISSUE_TEMPLATE/feedback.yml` | The feedback form testers fill in |
 
@@ -136,7 +146,7 @@ report shows a miss, add it to `tests/cases.js` first, then fix it.
 
 ## Feedback
 
-Use the page's **Send feedback** button. It fills in a GitHub issue with what you said, what was written, and what you
+Use the page's **Log** button. It fills in a GitHub issue with what you said, what was written, and what you
 marked. Or [open an issue](https://github.com/noahohstudio/spoken-math/issues/new?template=feedback.yml) with the "Feedback from trying it" form.
 
 ## License

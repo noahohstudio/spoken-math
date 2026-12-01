@@ -2,3 +2,4 @@
 node_modules/
 *.log
 spoken-math-feedback-*.json
+math-log-*.json

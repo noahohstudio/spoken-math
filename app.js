@@ -1,7 +1,7 @@
 // The try-it page: hold Space (or tap the bar), say a formula, see it written, and mark whether it got it right.
-// Everything a tester does stays in their own browser until they choose to send it (Send feedback).
+// Everything a tester does stays in their own browser until they choose to send it (Log).
 (() => {
-  const CFG = Object.assign({ version: '0.1.0', repo: '' }, window.SPOKEN_MATH || {});
+  const CFG = Object.assign({ version: '0.2.0', repo: '' }, window.SPOKEN_MATH || {});
   const SM = window.SpokenMath;
   SM.setLibrary(window.SpokenMathFormulas.formulas);
   SM.setFormats([]);
@@ -13,11 +13,19 @@
     get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
     set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* private mode: still works, just not saved */ } },
   };
-  const S = Object.assign({ field: 'Probability', style: 'equation', unsure: 'ask', pauses: '1', tester: '' }, store.get('spokenmath.settings', {}));
+  const S = Object.assign({ style: 'equation', unsure: 'ask', pauses: '1', person: 1 }, store.get('spokenmath.settings', {}));
   let LOG = store.get('spokenmath.log', []);
   const saveSettings = () => store.set('spokenmath.settings', S);
-  const saveLog = () => { store.set('spokenmath.log', LOG); $('#count').textContent = LOG.length; $('#count').hidden = !LOG.length; $('#intro').hidden = LOG.length > 2; };
-  const cfg = (extra = {}) => Object.assign({ field: S.field, context: true, pauses: S.pauses === '1', unsure: S.unsure }, extra);
+  // The page is handed from person to person: each sees only their own formulas; the log keeps everyone's
+  const mine = () => LOG.filter((e) => (e.person || 1) === S.person);
+  const saveLog = () => {
+    store.set('spokenmath.log', LOG); $('#count').textContent = LOG.length; $('#count').hidden = !LOG.length;
+    $('#intro').hidden = mine().length > 0;
+    $('#who').hidden = S.person < 2; $('#who').textContent = `Person ${S.person}`;
+  };
+  // No course to pick: the engine tells the course from the words, helped by this person's last few formulas
+  const cfg = (extra = {}) => Object.assign({ field: 'auto', recent: mine().slice(-4).map((e) => e.course).filter((c) => c && c !== 'All'),
+    context: true, pauses: S.pauses === '1', unsure: S.unsure }, extra);
 
   const above = $('#above'), mic = $('#mic'), status = $('#status');
   const touch = matchMedia('(pointer: coarse)').matches;
@@ -52,15 +60,17 @@
   function renderLog() {
     const ol = $('#log');
     ol.innerHTML = '';
-    LOG.slice().reverse().forEach((e) => ol.append(entryEl(e)));
+    mine().reverse().forEach((e) => ol.append(entryEl(e)));
     saveLog();
   }
+  const HOW = { formula: 'from the formula', words: 'from the words', recent: 'from the last few' };
   function entryEl(e) {
     const li = document.createElement('li');
     li.className = 'entry'; li.dataset.id = e.id;
     const when = new Date(e.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    const course = e.course && e.course !== 'All' ? `<span class="course" title="The engine’s guess, ${esc(HOW[e.courseHow] || '')}">${esc(e.course)}</span>` : '';
     li.innerHTML = `
-      <div class="meta"><span>${e.source === 'voice' ? 'Said' : 'Typed'} · ${when}</span>${e.format ? `<span class="as">as ${esc(LABEL[e.format])}</span>` : ''}</div>
+      <div class="meta"><span>${e.source === 'voice' ? 'Said' : 'Typed'} · ${when}</span><span>${course}${e.format ? `<span class="as">as ${esc(LABEL[e.format])}</span>` : ''}</span></div>
       <div class="f-eq"></div><div class="f-said"></div>
       ${e.fmt !== 'equation' ? `<div class="out ${e.fmt === 'plain' ? 'plain' : ''}">${esc(e.out)}</div>` : ''}
       <div class="acts">
@@ -106,7 +116,7 @@
       id: 'e' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), at: new Date().toISOString(), source,
       heard: res.words.filter((w) => w.w !== ',').map((w) => w.raw).join(' '),
       pauses: res.tokens.filter((t) => t.pause && t.i > 0).map((t) => (t.pauseMs != null ? Math.round(t.pauseMs) : 'typed')),
-      field: S.field, format: res.format ? res.format.format : null, formatSaid: res.format ? res.format.said : null, fmt,
+      person: S.person, course: res.field ? res.field.name : null, courseHow: res.field ? res.field.how : null, format: res.format ? res.format.format : null, formatSaid: res.format ? res.format.said : null, fmt,
       set: rd.tex, paired: rd.paired, said: res.said, latex, out: fmt === 'equation' ? latex : fmt === 'latex' ? `$${latex}$` : SM.formatOut(rd, fmt),
       read: SM.readBack(rd.tree), readings: res.readings.slice(0, 3).map((r) => ({ tex: r.tex, p: +r.p.toFixed(3) })),
       asked: !!how.asked, remembered: !!how.remembered, unsure: !!res.ask, picked: idx, verdict: null, meant: null, engine: CFG.version,
@@ -348,43 +358,48 @@
   });
 
   // ── settings ──
-  const field = $('#field'); field.value = S.field;
-  field.addEventListener('change', () => { S.field = field.value; saveSettings(); });
   $('#settings-btn').addEventListener('click', () => $('#settings').showModal());
   $('#forget').addEventListener('click', () => { MEM = {}; saveMem(); flash('Forgotten'); });
-  [['style', 'style'], ['unsure', 'unsure'], ['pauses', 'pauses'], ['tester', 'tester']].forEach(([id, k]) => {
+  [['style', 'style'], ['unsure', 'unsure'], ['pauses', 'pauses']].forEach(([id, k]) => {
     const el = $('#' + id); el.value = S[k];
-    el.addEventListener(id === 'tester' ? 'input' : 'change', () => { S[k] = el.value; saveSettings(); });
+    el.addEventListener('change', () => { S[k] = el.value; saveSettings(); });
+  });
+  // Handing the computer to someone new: a clean page, and nothing learned from the last person carries over
+  $('#next-btn').addEventListener('click', () => {
+    if (!mine().length) { flash('Ready'); return; }
+    S.person += 1; saveSettings(); MEM = {}; saveMem(); cancel(); renderLog(); window.scrollTo(0, 0);
+    flash(`Ready for person ${S.person}`);
   });
 
   // ── feedback ──
   const browser = () => { const u = navigator.userAgent; return /Edg\//.test(u) ? 'Edge' : /Chrome\//.test(u) ? 'Chrome' : /Safari\//.test(u) ? 'Safari' : /Firefox\//.test(u) ? 'Firefox' : 'Other'; };
-  const tally = () => ({ n: LOG.length, right: LOG.filter((e) => e.verdict === 'right').length, wrong: LOG.filter((e) => e.verdict === 'wrong').length, asked: LOG.filter((e) => e.asked).length, swapped: LOG.filter((e) => e.swapped).length, voice: LOG.filter((e) => e.source === 'voice').length });
+  const tally = () => ({ n: LOG.length, people: new Set(LOG.map((e) => e.person || 1)).size, right: LOG.filter((e) => e.verdict === 'right').length, wrong: LOG.filter((e) => e.verdict === 'wrong').length, asked: LOG.filter((e) => e.asked).length, swapped: LOG.filter((e) => e.swapped).length, voice: LOG.filter((e) => e.source === 'voice').length });
+  const courses = () => { const c = {}; LOG.forEach((e) => { const k = e.course && e.course !== 'All' ? e.course : 'not told'; c[k] = (c[k] || 0) + 1; }); return Object.entries(c).map(([k, v]) => `${k} ${v}`).join(', '); };
   function report(limit) {
     const t = tally();
-    const lines = [`**${t.n} formulas** (${t.voice} by voice) · ${t.right} right · ${t.wrong} not quite · it asked ${t.asked} times · swapped ${t.swapped}`,
-      `Course: ${S.field} · Browser: ${browser()} · Engine ${CFG.version}${S.tester ? ` · From: ${S.tester}` : ''}`, ''];
+    const lines = [`**${t.n} formulas from ${t.people} ${t.people === 1 ? 'person' : 'people'}** (${t.voice} by voice) · ${t.right} right · ${t.wrong} not quite · it asked ${t.asked} times · swapped ${t.swapped}`,
+      `Courses it told: ${courses() || '–'} · Browser: ${browser()} · Engine ${CFG.version}`, ''];
     const note = $('#fb-note').value.trim();
     if (note) lines.push(`> ${note.replace(/\n/g, '\n> ')}`, '');
     const rows = LOG.filter((e) => e.verdict === 'wrong').concat(LOG.filter((e) => e.verdict !== 'wrong'));
-    lines.push('| Said | Wrote | Right? | Meant |', '|---|---|---|---|');
+    lines.push('| Person | Said | Wrote | Course | Right? | Meant |', '|---|---|---|---|---|---|');
     for (const e of rows.slice(0, limit || rows.length)) {
       const cell = (s) => String(s || '').replace(/\|/g, '\\|').replace(/\n/g, ' ');
-      lines.push(`| ${cell(e.heard)}${e.pauses.length ? ` _(pauses: ${e.pauses.join(', ')} ms)_` : ''} | \`${cell(e.set)}\`${e.format ? ` as ${LABEL[e.format]}` : ''} | ${e.verdict === 'right' ? 'yes' : e.verdict === 'wrong' ? '**no**' : '–'}${e.asked ? ' (asked)' : ''}${e.swapped ? ' (swapped)' : ''} | ${cell(e.meant ? (e.meant.tex ? `\`${e.meant.tex}\`` : e.meant.text) : '')} |`);
+      lines.push(`| ${e.person || 1} | ${cell(e.heard)}${e.pauses.length ? ` _(pauses: ${e.pauses.join(', ')} ms)_` : ''} | \`${cell(e.set)}\`${e.format ? ` as ${LABEL[e.format]}` : ''} | ${e.course && e.course !== 'All' ? e.course : '–'} | ${e.verdict === 'right' ? 'yes' : e.verdict === 'wrong' ? '**no**' : '–'}${e.asked ? ' (asked)' : ''}${e.swapped ? ' (swapped)' : ''} | ${cell(e.meant ? (e.meant.tex ? `\`${e.meant.tex}\`` : e.meant.text) : '')} |`);
     }
     return lines.join('\n');
   }
   $('#feedback-btn').addEventListener('click', () => {
     const t = tally();
-    $('#fb-summary').textContent = t.n ? `${t.n} formulas so far: ${t.right} marked right, ${t.wrong} not quite, ${t.n - t.right - t.wrong} not marked.` : 'Nothing to send yet. Say a few formulas first.';
+    $('#fb-summary').textContent = t.n ? `${t.n} formulas from ${t.people} ${t.people === 1 ? 'person' : 'people'}: ${t.right} right, ${t.wrong} not quite, ${t.n - t.right - t.wrong} not marked. Courses it told: ${courses()}.` : 'Nothing yet.';
     $('#fb-issue').hidden = !CFG.repo;
     $('#fb-how').textContent = CFG.repo ? 'The issue opens with your report filled in. You can also copy it, or attach the downloaded file.' : 'Paste the report into a message or an issue, or attach the downloaded file. It has what you said, what was written, and what you marked.';
     $('#feedback').showModal();
   });
   $('#fb-copy').addEventListener('click', () => copy(report(), 'Copied the report'));
   $('#fb-download').addEventListener('click', () => {
-    const blob = new Blob([JSON.stringify({ engine: CFG.version, browser: browser(), course: S.field, tester: S.tester, note: $('#fb-note').value.trim(), at: new Date().toISOString(), entries: LOG }, null, 2)], { type: 'application/json' });
-    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `spoken-math-feedback-${new Date().toISOString().slice(0, 10)}.json`; a.click();
+    const blob = new Blob([JSON.stringify({ engine: CFG.version, browser: browser(), people: tally().people, note: $('#fb-note').value.trim(), at: new Date().toISOString(), entries: LOG }, null, 2)], { type: 'application/json' });
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `math-log-${new Date().toISOString().slice(0, 10)}.json`; a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   });
   $('#fb-issue').addEventListener('click', () => {
@@ -392,13 +407,13 @@
     const url = new URL(CFG.repo.replace(/\/$/, '') + '/issues/new');
     url.searchParams.set('template', 'feedback.yml');
     url.searchParams.set('title', `Feedback: ${t.wrong} not quite out of ${t.n}`);
-    url.searchParams.set('course', S.field);
+    url.searchParams.set('course', courses());
     url.searchParams.set('browser', browser());
     let body = report(); if (body.length > 5500) body = report(25) + '\n\n(The rest is in the downloaded log.)';
     url.searchParams.set('report', body);
     window.open(url.toString(), '_blank', 'noopener');
   });
-  $('#fb-clear').addEventListener('click', () => { if (!LOG.length || !confirm('Clear your log? This can’t be undone.')) return; LOG = []; renderLog(); $('#feedback').close(); });
+  $('#fb-clear').addEventListener('click', () => { if (!LOG.length || !confirm(`Clear the whole log, everyone’s ${LOG.length} formulas? This can’t be undone.`)) return; LOG = []; S.person = 1; saveSettings(); renderLog(); $('#feedback').close(); });
 
   renderLog(); idleStatus();
 })();

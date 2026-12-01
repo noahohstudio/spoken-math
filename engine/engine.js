@@ -36,6 +36,7 @@
     new: 'nu', knew: 'nu', pie: 'pi', pye: 'pi', row: 'rho', roe: 'rho', fi: 'phi', fee: 'phi', fie: 'phi', fye: 'phi',
     sigh: 'psi', kai: 'chi', tao: 'tau', sign: 'sine', sin: 'sine', cos: 'cosine', tan: 'tangent', cinch: 'sinh',
     naught: 'naught', nought: 'naught', knot: 'naught',
+    route: 'root', roots: 'root', data: 'theta', thetta: 'theta', ova: 'over', ovah: 'over',
   };
   const GREEK = { alpha: '\\alpha', beta: '\\beta', gamma: '\\gamma', delta: '\\Delta', epsilon: '\\varepsilon', zeta: '\\zeta',
     eta: '\\eta', theta: '\\theta', iota: '\\iota', kappa: '\\kappa', lambda: '\\lambda', mu: '\\mu', nu: '\\nu', xi: '\\xi',
@@ -59,17 +60,18 @@
   const add = (k, props, ...list) => list.forEach((s) => PHRASES.push({ w: s.split(' '), k, props }));
   add('REL', { op: '\\le' }, 'is less than or equal to', 'less than or equal to', 'is at most');
   add('REL', { op: '\\ge' }, 'is greater than or equal to', 'greater than or equal to', 'is at least');
-  add('REL', { op: '<' }, 'is less than', 'less than');
-  add('REL', { op: '>' }, 'is greater than', 'greater than', 'is more than', 'more than');
+  add('REL', { op: '<' }, 'is less than', 'less than', 'is smaller than', 'smaller than', 'is lower than', 'lower than');
+  add('REL', { op: '>' }, 'is greater than', 'greater than', 'is more than', 'more than', 'is bigger than', 'bigger than', 'is larger than',
+    'larger than', 'is higher than', 'higher than');
   add('REL', { op: '\\ne' }, 'is not equal to', 'not equal to', 'does not equal', 'not equals');
   add('REL', { op: '\\approx' }, 'is approximately equal to', 'approximately equal to', 'approximately equals', 'is approximately',
     'approximately', 'is about', 'roughly equals');
   add('REL', { op: '\\propto' }, 'is proportional to', 'proportional to');
-  add('REL', { op: '=' }, 'is equal to', 'equal to', 'equals', 'equal', 'is');
+  add('REL', { op: '=' }, 'is equal to', 'equals to', 'equal to', 'is equal', 'equals', 'equal', 'is');
   add('PM', {}, 'plus or minus', 'plus minus');
   add('MP', {}, 'minus or plus');
   add('PLUS', {}, 'plus');
-  add('MINUS', {}, 'minus');
+  add('MINUS', {}, 'minus', 'take away');
   add('NEG', {}, 'the negative of', 'negative of', 'negative', 'the opposite of');
   add('TIMES', {}, 'times', 'multiplied by');
   add('DOT', {}, 'dot');
@@ -1238,7 +1240,7 @@
           walk(r.tree, (n) => {
             if (hits >= 2 || !CHUNKY.has(n.t) || size(n) < 6 || (n.t === 'pow' && n.sq)) return;
             const ns = sig(n, true), l = libs.find((x) => x.chunks.has(ns));
-            if (l) { hits++; name = name || l.name; }
+            if (l) { hits++; name = name || l.name; r.part = r.part || l; }
           });
           if (hits) { r.parts.context = hits * (cfg.field === 'All' ? 0.5 : 1); r.reasons.push({ s: 1, text: `part of ${name}` }); }
         }
@@ -1274,6 +1276,75 @@
   }
 
   // ── 8. The whole thing ──────────────────────────────────────────────────────────────────────────────────────────
+  // ── Speech cleanup: what people say around and inside a formula that isn't math. Hedges and fillers ("so I think
+  // it's", "you know", "kind of"), stutters and restarts ("x x", "x equals… x equals") and corrections ("y, no, x";
+  // "b squared, I mean, b cubed") come out before reading, so they can't turn into math: "I" read as i, the apostrophe
+  // in "it's" as a prime, "kind of" as "of". What came out is returned as res.cleaned.
+  const SPEECH_DROP = ["so i think it's", 'so i think it is', "i think it's", 'i think it is', 'i think', 'i guess', 'i believe', 'you know',
+    'kind of', 'sort of', 'or something like that', 'something like that', 'or something', 'like that', 'let me think', 'let me see',
+    'hold on', 'so basically', 'basically', "it's", 'it is', "that's", 'that is', 'literally', 'okay so', 'ok so', 'alright', 'all right',
+    'hmm', 'uhm', 'umm'].map((p) => p.split(' '));
+  const CORRECT = ['no wait', 'scratch that', 'or rather', 'i meant', 'i mean', 'no', 'sorry', 'wait', 'actually', 'oops'].map((p) => p.split(' '));
+  const SOLO_FILLER = new Set(['um', 'uh', 'umm', 'uhh', 'er', 'erm', 'like', 'so', 'well', 'okay', 'ok']);
+  const OPWORDS = new Set(['plus', 'minus', 'times', 'over', 'squared', 'cubed', 'equals', 'is', 'root', 'choose', 'factorial', 'prime', 'sub', 'sine', 'cosine', 'tangent', 'log']);
+  const kindOf = (w) => { w = SOUNDS[w] || w; return /^\d+(\.\d+)?$/.test(w) || w in ONES ? 'num' : /^[a-z]$/.test(w) || w in GREEK ? 'letter' : OPWORDS.has(w) ? 'op' : 'word'; };
+  const same = (w) => SOUNDS[w] || w;   // "ex" and "x" are the same word said twice
+  function cleanSpeech(input) {
+    const typed = typeof input === 'string';
+    const items = typed ? (input.match(/\S+/g) || []).map((raw) => ({ raw })) : (input.words || []).map((x) => ({ raw: x.w, x }));
+    // symbols a recognizer types ("+", "=", "²") stay; only words are matched against fillers and repeats
+    items.forEach((it) => { it.n = String(it.raw).toLowerCase().replace(/[’]/g, "'").replace(/[^a-z0-9.']/g, '') || String(it.raw); it.keep = !!String(it.raw).trim(); });
+    const dropped = [];
+    const live = () => items.filter((it) => it.keep);
+    const seqAt = (a, i, seq) => seq.every((w, k) => a[i + k] && a[i + k].n === w);
+    const drop = (its, why) => { if (!its.length) return; its.forEach((it) => { it.keep = false; }); dropped.push({ why, words: its.map((it) => it.raw).join(' ') }); };
+    // corrections: the thing before the marker is replaced by the thing after it
+    for (let a = live(), i = 0; i < a.length; i++) {
+      const m = CORRECT.find((seq) => seqAt(a, i, seq)); if (!m) continue;
+      const marker = a.slice(i, i + m.length), after = a[i + m.length];
+      if (!after || i === 0) { drop(marker, 'filler'); a = live(); i = -1; continue; }
+      const back = a.slice(Math.max(0, i - 4), i), j = back.map((it) => same(it.n)).lastIndexOf(same(after.n));
+      if (j >= 0) drop(back.slice(j).concat(marker), 'correction');
+      else if (['num', 'letter', 'op'].includes(kindOf(a[i - 1].n)) && kindOf(a[i - 1].n) === kindOf(after.n) && a[i - 1].n !== after.n) drop([a[i - 1]].concat(marker), 'correction');
+      else drop(marker, 'filler');
+      a = live(); i = -1;
+    }
+    // hedges and filler phrases
+    for (let a = live(), i = 0; i < a.length; i++) {
+      const p = SPEECH_DROP.filter((seq) => seqAt(a, i, seq)).sort((x, y) => y.length - x.length)[0];
+      if (p) { drop(a.slice(i, i + p.length), 'filler'); a = live(); i = -1; }
+    }
+    const tail = live(); if (tail.length > 1 && /^right$/.test(tail[tail.length - 1].n)) drop([tail[tail.length - 1]], 'filler');
+    // single fillers, so one in the middle of a phrase ("plus like or minus", "d uh y d x") doesn't break it
+    live().forEach((it) => { if (SOLO_FILLER.has(it.n)) drop([it], 'filler'); });
+    // stutters and restarts: a word or a few words said twice in a row
+    for (let n = 4; n >= 1; n--) {
+      for (let a = live(), i = 0; i + 2 * n <= a.length; i++) {
+        // "negative negative x" is a real double negative, not a stutter
+        if (a.slice(i, i + n).every((it, k) => same(it.n) === same(a[i + n + k].n)) && !(n === 1 && a[i].n === 'negative')) { drop(a.slice(i, i + n), n === 1 ? 'stutter' : 'restart'); a = live(); i = -1; }
+      }
+    }
+    // "x square" for "x squared"
+    const k = live(); k.forEach((it, i) => { if (it.n === 'square' && i > 0 && !(k[i + 1] && k[i + 1].n === 'root')) it.raw = 'squared'; });
+    const kept = live();
+    if (!dropped.length && kept.every((it) => it.raw !== 'squared' || it.n === 'squared')) return { input, dropped };
+    if (typed) {
+      // keep a dropped word's comma or pause mark, so pauses stay where they were
+      const out = items.map((it) => (it.keep ? it.raw : (String(it.raw).match(/[,…]+$/) || [''])[0])).filter(Boolean);
+      return { input: out.join(' ').replace(/\s+,/g, ','), dropped };
+    }
+    // the time a dropped word took is taken out too, so a filler or a correction doesn't read as a pause
+    let shift = 0, prev = null;
+    const words = [];
+    for (const it of items) {
+      const t = it.x && it.x.t != null ? it.x.t : null;
+      if (!it.keep) { if (t != null && prev != null) shift += t - prev; }
+      else words.push(Object.assign({}, it.x, { w: it.raw }, t != null ? { t: t - shift } : {}));
+      if (t != null) prev = t;
+    }
+    return { input: Object.assign({}, input, { words }), dropped };
+  }
+
   // ── Say the format: "…, as LaTeX" or "as plain text, …". The engine hears the phrase at the start or the
   // end, drops it, and writes that one formula that way. Only a whole phrase at an edge counts, so "the limit as x
   // approaches 0" and the letters "a s" never match. Your own phrases can be added with setFormats.
@@ -1336,11 +1407,47 @@
     return { input, held: false, format: null };
   }
 
+  // ── Telling the course: with field 'auto', nobody picks a course. The engine reads the words once with every
+  // known formula in play, then weighs three kinds of evidence for each course: a known formula (or a big piece of one)
+  // the words match, telltale words ("given", "choose", "integral", "the limit"), and the courses of the last few
+  // formulas (opts.recent). If one course is clearly ahead, it reads the words again with that course's formulas at
+  // full weight. If nothing stands out, it doesn't guess. res.field says what it decided and why.
+  const COURSE_WORDS = {
+    Probability: ['GIVEN', 'CHOOSE', 'CUP', 'CAP', 'COMP', 'COMPPRE'],
+    Calculus: ['INT', 'LIM', 'DFRAC', 'DOP', 'DVAR'],
+  };
+  function guessField(input, opts, cfg) {
+    const score = {}, src = {};
+    const add = (k, v, how) => { if (!k || k === 'All' || !v) return; score[k] = (score[k] || 0) + v; src[k] = src[k] || {}; src[k][how] = (src[k][how] || 0) + v; };
+    (cfg.recent || []).slice(-4).reverse().forEach((k, i) => add(k, [0.6, 0.4, 0.25, 0.15][i], 'recent'));
+    const best = () => Object.entries(score).sort((a, b) => b[1] - a[1]);
+    if (cfg.partial) {
+      // while you're talking: lean on what came before, and don't read everything twice
+      const [b] = best(), name = b && b[1] >= 0.6 ? b[0] : 'All';
+      return { res: interpretCore(input, Object.assign({}, opts, { field: name })), field: { name, how: name === 'All' ? null : 'recent' } };
+    }
+    const base = interpretCore(input, Object.assign({}, opts, { field: 'All' }));
+    base.readings.slice(0, 3).forEach((r) => { if (r.known) add(r.known.field, 3 * r.p, 'formula'); else if (r.part) add(r.part.field, r.p, 'formula'); });
+    const kinds = new Set(base.tokens.map((t) => t.k));
+    for (const [fld, ks] of Object.entries(COURSE_WORDS)) add(fld, Math.min(2, ks.filter((k) => kinds.has(k)).length), 'words');
+    base.tokens.forEach((t, i) => {
+      if (t.k === 'FUNC' && /mathbb\{E\}|Var/.test(t.tex || '')) add('Probability', 1, 'words');
+      if (t.k === 'VAR' && /^p$/i.test(t.name || '') && base.tokens[i + 1] && base.tokens[i + 1].k === 'OF') add('Probability', 0.75, 'words');
+    });
+    const [b1, b2] = best();
+    if (!b1 || b1[1] < 1 || (b2 && b1[1] - b2[1] < 0.5)) return { res: base, field: { name: 'All', how: null, scores: score } };
+    const how = Object.entries(src[b1[0]]).sort((a, b) => b[1] - a[1])[0][0];
+    return { res: interpretCore(input, Object.assign({}, opts, { field: b1[0] })), field: { name: b1[0], how, scores: score } };
+  }
+
   function interpret(input, opts = {}) {
     const cfg = Object.assign({}, DEFAULTS, opts);
-    const f = takeFormat(input, cfg);
-    const res = interpretCore(f.input, opts);
-    res.format = f.format; res.formatHeld = f.held;
+    const cl = cfg.cleanSpeech === false ? { input, dropped: [] } : cleanSpeech(input);
+    const f = takeFormat(cl.input, cfg);
+    let res;
+    if (cfg.field === 'auto') { const g = guessField(f.input, opts, cfg); res = g.res; res.field = g.field; }
+    else { res = interpretCore(f.input, opts); res.field = { name: cfg.field, how: 'chosen' }; }
+    res.format = f.format; res.formatHeld = f.held; res.cleaned = cl.dropped;
     if (f.format) res.cues.unshift(`‘${f.format.said}’ sets the format: ${f.format.label}, for this formula only`);
     return res;
   }

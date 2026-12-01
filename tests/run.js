@@ -37,6 +37,17 @@ for (const f of formulas) {
   }
 }
 
+// 1b. Nobody picks a course: does the engine tell it from the words alone (no history), and still get it right?
+const told = [], autoRight = [];
+for (const f of formulas) {
+  const t = tree(f.canon); if (!t) continue;
+  for (const s of f.say) {
+    const a = SM.interpret(s, { typed: true, field: 'auto' });
+    told.push(a.field.name === f.field); autoRight.push(right(a, t) && !needsAsk(a));
+    if (verbose && a.field.name !== f.field) console.log(`  course ${f.id}: told ${a.field.name}, is ${f.field}`);
+  }
+}
+
 // 2. Drills: cued ones should settle; uncued ones should ask, with the meaning among the options
 const cued = (s) => /,|quantity|all |end |power|fraction|paren/.test(s);
 const dCued = [], dAsk = [], dInCheck = [];
@@ -72,6 +83,7 @@ console.log(`  clear phrasings parse ............ ${pct(clear)}`);
 console.log(`  said naturally, field on ......... ${pct(withCtx)} right, ${pct(noAsk)} with no check`);
 console.log(`  said naturally, context off ...... ${pct(noCtx)} right`);
 Object.entries(byField).forEach(([k, v]) => console.log(`    ${k.padEnd(12)} ${pct(v)} right with no check (n=${v.length})`));
+console.log(`  no course picked: told the course ${pct(told)}, right with no check ${pct(autoRight)} (n=${told.length})`);
 console.log('Drills (same words, two meanings)');
 console.log(`  with a pause or grouping word .... ${pct(dCued)} settle with no check (n=${dCued.length})`);
 console.log(`  with no cue ...................... stops to ask ${pct(dAsk)}; the meaning written or one tap away ${pct(dInCheck)} (n=${dAsk.length})`);
