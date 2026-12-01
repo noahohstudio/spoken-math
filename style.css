@@ -134,3 +134,8 @@ textarea { width: 100%; resize: vertical; }
   .f-eq { font-size: 19px; }
   .type .btn { display: none; }
 }
+
+/* The other reading, offered after it writes its best */
+.card.toast { display: flex; align-items: center; justify-content: center; gap: 10px; width: auto; font-size: 14px; color: var(--muted); padding: 8px 10px 8px 16px; }
+.card.toast .alt { gap: 8px; font-size: 13px; }
+.card.toast .altk { color: var(--ink); font-size: 15px; }

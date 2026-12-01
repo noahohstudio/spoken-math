@@ -8,7 +8,8 @@ intersect B over P of B" and it writes the definition of conditional probability
 
 The hard part isn't hearing the words. It's knowing what they mean. "Three minus five over two" could be 3 − 5⁄2 or
 (3 − 5)⁄2, and people rarely say which. So this engine lists every way the words can be read and picks the likeliest.
-When it isn't sure, it asks you.
+It writes its best guess and offers the other reading for a moment, one tap to swap. It only stops to ask when it
+really can't tell, and it remembers your answer.
 
 **It's not finished, and it gets things wrong.** That's the point of sharing it: every formula you mark "not quite" shows
 what to fix next.
@@ -70,9 +71,9 @@ Run them with `node tests/run.js`.
 | Test | Result |
 |---|---|
 | Common formulas, said naturally, course picked | 88% right with no check (algebra, calculus, physics, chemistry 100%; probability 62%) |
-| The same, with no course | 68% right |
+| The same, with no course | 73% right |
 | Ambiguous phrases with a pause or a grouping word ("all over") | 100% settle with no check |
-| Ambiguous phrases with no cue | It asks 90% of the time, and the right meaning is always among its options |
+| Ambiguous phrases with no cue | It stops to ask 10% of the time; otherwise it writes its best guess and offers the other. The right meaning is always written or one tap away |
 | Formulas as a professor actually said them in a lecture | 38% right with no check |
 | Formats said with a formula ("…, as LaTeX") | 100% heard, and the formula still right |
 
@@ -122,7 +123,13 @@ formulas.
 4. **Score** each reading. Grouping words like "all over" or "the quantity" settle it outright. Order of operations is
    the default, so wider readings cost a little. A pause that falls at a reading's big boundary counts for it, but a
    missing pause never counts against one. Matching a known formula from your course counts a lot.
-5. **Ask** when the best reading is under 70% likely. Otherwise write it.
+5. **Write, offer, or ask.** If the best reading is clearly ahead, write it. If it's ahead but not by much, write it
+   and offer the second for a few seconds, one tap to swap. Only when the best is under even odds, or the two best
+   are within 12 points, stop and ask "Which did you mean?" with two choices. An answer or a swap is remembered for
+   the word that made the phrase ambiguous (like "over"), so the same kind of phrase reads your way next time.
+   **Settings → Forget** clears that.
+6. **A root before a sum** ("the square root of b squared minus four a c") is read as covering the whole sum, unless
+   you pause right after the root.
 
 When you change the engine, run `node tests/run.js` before and after. The numbers should only go up. When a tester's
 report shows a miss, add it to `tests/cases.js` first, then fix it.

@@ -99,7 +99,7 @@
   });
   $('#log').addEventListener('keydown', (ev) => { if (ev.key === 'Enter' && ev.target.matches('[data-meant]')) { ev.preventDefault(); ev.target.closest('.entry').querySelector('[data-a="save-meant"]').click(); } });
 
-  function record(res, idx, source) {
+  function record(res, idx, source, how = {}) {
     const rd = res.readings[idx];
     const fmt = res.format ? res.format.format : S.style;
     const latex = SM.formatOut(rd, 'latex');
@@ -110,14 +110,19 @@
       field: S.field, format: res.format ? res.format.format : null, formatSaid: res.format ? res.format.said : null, fmt,
       set: rd.tex, paired: rd.paired, said: res.said, latex, out: fmt === 'equation' ? latex : fmt === 'latex' ? `$${latex}$` : SM.formatOut(rd, fmt),
       read: SM.readBack(rd.tree), readings: res.readings.slice(0, 3).map((r) => ({ tex: r.tex, p: +r.p.toFixed(3) })),
-      asked: res.ask, picked: idx, verdict: null, meant: null, engine: CFG.version,
+      asked: !!how.asked, remembered: !!how.remembered, unsure: !!res.ask, picked: idx, verdict: null, meant: null, engine: CFG.version,
     };
     LOG.push(e); renderLog();
     const li = $(`.entry[data-id="${e.id}"]`); if (li) { li.classList.add('just'); li.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
     flash(`Written${e.format ? ` as ${LABEL[e.format]}` : ''}. Right? Mark it below.`);
+    return e;
   }
 
   // ── reading what was said ──
+  // It stops to ask only when it can't tell: its best reading is under even odds, or the two best are a near tie.
+  // Otherwise it writes its best reading and offers the other for a few seconds, one tap to swap. It's a writing
+  // tool, not a quiz, so it never tells you how you should have said it.
+  const needsAsk = (r) => { const [a, b] = r.readings; return !!(r.ask && b && (a.p < 0.5 || a.p - b.p < 0.12)); };
   function run(input, source) {
     const res = SM.interpret(input, cfg({ typed: source === 'typed' }));
     if (res.format && !res.top) { message(`Heard “${res.format.said}”, but no formula`, 'Say the formula with it, before or after.'); return; }
@@ -125,7 +130,50 @@
     if (!res.top || (res.ignored.length >= 3 && res.ignored.length > n * 0.5)) {
       message('That didn’t sound like math', `Heard: “${res.words.map((w) => w.raw).join(' ')}”. Try again, or type it.`); return;
     }
-    if (res.ask) showCheck(res, source); else { above.innerHTML = ''; record(res, 0, source); }
+    if (!res.ask) { above.innerHTML = ''; record(res, 0, source); return; }
+    // If you've answered this kind of phrase before, it reads it the way you did
+    const k = remembered(res);
+    if (k != null) { above.innerHTML = ''; record(res, k, source, { remembered: true }); return; }
+    if (needsAsk(res)) showCheck(res, source);
+    else { const e = record(res, 0, source); offerOther(res, 1, e); }
+  }
+
+  // ── what it remembers about a phrase that reads two ways ──
+  // Each reading records how far each word reached (tight, one more term, wide). The word whose reach differs between
+  // the readings is what made it ambiguous; your answer (in the check, or a swap) is remembered for that word.
+  let MEM = store.get('spokenmath.mem', {});
+  const saveMem = () => store.set('spokenmath.mem', MEM);
+  const reach = (r) => { const m = {}; (r.trail || []).forEach((c) => { m[c.t.i + ':' + (c.side || '')] = c; }); return m; };
+  function learn(res, pick) {
+    const opts = res.readings.slice(0, 3), mine = reach(opts[pick]);
+    for (const c of Object.values(mine)) {
+      const id = c.t.i + ':' + (c.side || '');
+      if (opts.some((o, j) => j !== pick && reach(o)[id] && reach(o)[id].opt !== c.opt)) { MEM[`${c.t.k}:${c.side || ''}`] = { opt: c.opt, word: c.t.text, at: new Date().toISOString() }; saveMem(); return; }
+    }
+  }
+  function remembered(res) {
+    const fits = res.readings.slice(0, 3).map((o) => {
+      let hit = false;
+      for (const c of Object.values(reach(o))) { const m = MEM[`${c.t.k}:${c.side || ''}`]; if (!m) continue; if (m.opt !== c.opt) return false; hit = true; }
+      return hit;
+    });
+    const i = fits.indexOf(true);
+    return i >= 0 && fits.filter(Boolean).length === 1 ? i : null;
+  }
+
+  // The other reading, offered for a few seconds after it writes its best. One tap swaps it in, and it's remembered.
+  function offerOther(res, alt, e) {
+    const r = res.readings[alt]; if (!r || !e) return;
+    clearTimeout(aboveT);
+    above.innerHTML = `<div class="card toast"><span>Written.</span><button class="btn small alt" title="Use this reading instead">or <span class="altk">${K(r.tex)}</span></button></div>`;
+    $('.alt', above).onclick = () => {
+      const latex = SM.formatOut(r, 'latex');
+      Object.assign(e, { set: r.tex, paired: r.paired, latex, out: e.fmt === 'equation' ? latex : e.fmt === 'latex' ? `$${latex}$` : SM.formatOut(r, e.fmt),
+        read: SM.readBack(r.tree), picked: alt, swapped: true });
+      learn(res, alt); saveLog(); renderLog(); above.innerHTML = '';
+      flash('Swapped. It will read it that way next time.');
+    };
+    aboveT = setTimeout(() => { if (phase === 'idle' && !live && $('.card.toast', above)) above.innerHTML = ''; }, 6000);
   }
 
   function liveCard(words, typedText) {
@@ -140,20 +188,20 @@
 
   function showCheck(res, source) {
     phase = 'check'; pending = { res, source };
-    const opts = res.readings.slice(0, 3);
-    above.innerHTML = `<div class="card check" style="--n:${opts.length}"><div class="eyebrow">These words can mean more than one thing. Which did you mean?</div>
-      <div class="opts">${opts.map((r, i) => `<button class="opt" data-i="${i}"><div class="top2"><span>${i + 1}</span><span>${i === 0 ? 'best guess · ' : ''}${Math.round(r.p * 100)}%</span></div>
-        <div class="f-eq">${K(r.tex, true)}</div><div class="say">To say it so there’s no doubt: “${esc(SM.readBack(r.tree))}”</div></button>`).join('')}</div>
-      <div class="foot"><span>${touch ? 'Tap the one you meant.' : `Press ${opts.map((_, i) => `<kbd>${i + 1}</kbd>`).join(' ')}, click one, or hold <kbd>Space</kbd> and say “first”. <kbd>esc</kbd> cancels.`}</span>
-        <button class="btn small" data-c="none">None of these</button></div></div>`;
+    const opts = res.readings.slice(0, 2);
+    above.innerHTML = `<div class="card check" style="--n:${opts.length}"><div class="eyebrow">Which did you mean?</div>
+      <div class="opts">${opts.map((r, i) => `<button class="opt" data-i="${i}"><div class="f-eq">${K(r.tex, true)}</div></button>`).join('')}</div>
+      <div class="foot"><span>${touch ? 'Tap the one you meant.' : 'Click one, press 1 or 2, or hold Space and say “the first one”.'}</span>
+        <button class="btn small" data-c="none">Neither</button></div></div>`;
     $$('.opt', above).forEach((b) => { b.onclick = () => choose(+b.dataset.i); });
-    $('[data-c=none]', above).onclick = () => { const p = pending; cancel(); record(p.res, 0, p.source); const e = LOG[LOG.length - 1]; e.verdict = 'wrong'; saveLog(); renderLog(); const n = $(`.entry[data-id="${e.id}"] [data-meant]`); n && n.focus(); };
+    $('[data-c=none]', above).onclick = () => { const p = pending; cancel(); const e = record(p.res, 0, p.source, { asked: true }); e.verdict = 'wrong'; saveLog(); renderLog(); const n = $(`.entry[data-id="${e.id}"] [data-meant]`); n && n.focus(); };
     status.innerHTML = 'Pick the one you meant';
   }
   function choose(i) {
-    if (phase !== 'check' || !pending || i < 0 || i >= Math.min(3, pending.res.readings.length)) return;
+    if (phase !== 'check' || !pending || i < 0 || i >= Math.min(2, pending.res.readings.length)) return;
     const p = pending; pending = null; phase = 'idle'; above.innerHTML = ''; idleStatus();
-    record(p.res, i, p.source);
+    learn(p.res, i);
+    record(p.res, i, p.source, { asked: true });
   }
   function cancel() {
     if (live) { const L = live; L.cancelled = true; try { rec.abort(); } catch (e) { /* */ } finish(L); }
@@ -300,6 +348,7 @@
   const field = $('#field'); field.value = S.field;
   field.addEventListener('change', () => { S.field = field.value; saveSettings(); });
   $('#settings-btn').addEventListener('click', () => $('#settings').showModal());
+  $('#forget').addEventListener('click', () => { MEM = {}; saveMem(); flash('Forgotten. It will ask again when it can’t tell.'); });
   [['style', 'style'], ['unsure', 'unsure'], ['pauses', 'pauses'], ['tester', 'tester']].forEach(([id, k]) => {
     const el = $('#' + id); el.value = S[k];
     el.addEventListener(id === 'tester' ? 'input' : 'change', () => { S[k] = el.value; saveSettings(); });
@@ -307,10 +356,10 @@
 
   // ── feedback ──
   const browser = () => { const u = navigator.userAgent; return /Edg\//.test(u) ? 'Edge' : /Chrome\//.test(u) ? 'Chrome' : /Safari\//.test(u) ? 'Safari' : /Firefox\//.test(u) ? 'Firefox' : 'Other'; };
-  const tally = () => ({ n: LOG.length, right: LOG.filter((e) => e.verdict === 'right').length, wrong: LOG.filter((e) => e.verdict === 'wrong').length, asked: LOG.filter((e) => e.asked).length, voice: LOG.filter((e) => e.source === 'voice').length });
+  const tally = () => ({ n: LOG.length, right: LOG.filter((e) => e.verdict === 'right').length, wrong: LOG.filter((e) => e.verdict === 'wrong').length, asked: LOG.filter((e) => e.asked).length, swapped: LOG.filter((e) => e.swapped).length, voice: LOG.filter((e) => e.source === 'voice').length });
   function report(limit) {
     const t = tally();
-    const lines = [`**${t.n} formulas** (${t.voice} by voice) · ${t.right} right · ${t.wrong} not quite · it asked ${t.asked} times`,
+    const lines = [`**${t.n} formulas** (${t.voice} by voice) · ${t.right} right · ${t.wrong} not quite · it asked ${t.asked} times · swapped ${t.swapped}`,
       `Course: ${S.field} · Browser: ${browser()} · Engine ${CFG.version}${S.tester ? ` · From: ${S.tester}` : ''}`, ''];
     const note = $('#fb-note').value.trim();
     if (note) lines.push(`> ${note.replace(/\n/g, '\n> ')}`, '');
@@ -318,7 +367,7 @@
     lines.push('| Said | Wrote | Right? | Meant |', '|---|---|---|---|');
     for (const e of rows.slice(0, limit || rows.length)) {
       const cell = (s) => String(s || '').replace(/\|/g, '\\|').replace(/\n/g, ' ');
-      lines.push(`| ${cell(e.heard)}${e.pauses.length ? ` _(pauses: ${e.pauses.join(', ')} ms)_` : ''} | \`${cell(e.set)}\`${e.format ? ` as ${LABEL[e.format]}` : ''} | ${e.verdict === 'right' ? 'yes' : e.verdict === 'wrong' ? '**no**' : '–'}${e.asked ? ' (asked)' : ''} | ${cell(e.meant ? (e.meant.tex ? `\`${e.meant.tex}\`` : e.meant.text) : '')} |`);
+      lines.push(`| ${cell(e.heard)}${e.pauses.length ? ` _(pauses: ${e.pauses.join(', ')} ms)_` : ''} | \`${cell(e.set)}\`${e.format ? ` as ${LABEL[e.format]}` : ''} | ${e.verdict === 'right' ? 'yes' : e.verdict === 'wrong' ? '**no**' : '–'}${e.asked ? ' (asked)' : ''}${e.swapped ? ' (swapped)' : ''} | ${cell(e.meant ? (e.meant.tex ? `\`${e.meant.tex}\`` : e.meant.text) : '')} |`);
     }
     return lines.join('\n');
   }

@@ -1080,7 +1080,7 @@
   }
 
   // ── 7. Score: mode cost, pauses, context, plausibility. Softmax; ask when the best isn't clearly ahead ────────────
-  const DEFAULTS = { typed: false, partial: false, pauses: true, pauseMs: 350, context: true, field: 'All', over: 'term',
+  const DEFAULTS = { typed: false, partial: false, pauses: true, pauseMs: 350, context: true, field: 'All', over: 'term', rootPrior: 0.6,
     unsure: 'ask', askBelow: 0.7, temp: 0.5, wide: 0.3, widePost: 0.6, against: 0.8, pauseW: 1.2 };
 
   function modeCost(c, cfg) {
@@ -1166,6 +1166,37 @@
     walk(tree, (n) => { if (n.t === 'var') { const c = lib.casing[n.name.toLowerCase()]; if (c && c !== '?') { n.name = c; n.tex = c; } } });
   }
 
+  // A root followed by a sum that runs on to the end of its part of the formula is far more often meant to cover the
+  // whole sum: "the square root of b squared minus four a c" is √(b² − 4ac), even when the recognizer turns b into p and
+  // no known formula can help. So the reading where the root stops short pays a little, when another reading lets the
+  // same root reach exactly to that end. A pause right after the root still wins.
+  const tokSpan = (n) => { let hi = -1; walk(n, (x) => { if (x.tok > hi) hi = x.tok; (x.extra || []).forEach((e) => { if (e > hi) hi = e; }); }); return hi; };
+  // where each root's reach ends, counting a power or factorial put straight on the root ("the root of a, squared")
+  const rootEnds = (tree) => {
+    const m = new Map();
+    const go = (x, outer) => {
+      if (x.t === 'sqrt' && x.tok >= 0) m.set(x.tok, tokSpan(outer || x));
+      const post = (k) => (['pow', 'fact', 'prime'].includes(x.t) && k === x.a ? (outer || x) : null);
+      kidsOf(x).forEach((k) => go(k, post(k)));
+    };
+    go(tree, null);
+    return m;
+  };
+  const BOUNDARY = new Set(['REL', 'CLOSE', 'ENDROOT', 'POWEND', 'GIVEN']);
+  function rootPrior(r, all, tokens, cfg) {
+    if (!cfg.rootPrior) return 0;
+    const mine = r._roots || (r._roots = rootEnds(r.tree));
+    let cost = 0;
+    for (const [i, end] of mine) {
+      const next = tokens[end + 1];
+      if (!next || !ADD.has(next.k) || (cfg.pauses && next.pause)) continue;
+      let stop = end + 1;
+      while (stop < tokens.length && !BOUNDARY.has(tokens[stop].k) && !(tokens[stop].k === 'OVER' && tokens[stop].all)) stop++;
+      if (all.some((o) => o !== r && (o._roots || (o._roots = rootEnds(o.tree))).get(i) === stop - 1)) cost -= cfg.rootPrior;
+    }
+    return cost;
+  }
+
   function rank(results, tokens, cfg) {
     // one entry per distinct LaTeX, the cheapest way of getting there
     const byTex = new Map();
@@ -1213,6 +1244,7 @@
         }
       }
       for (const [text, v] of plausibility(r.tree)) { r.parts.plaus += v; r.reasons.push({ s: -1, text: text.slice(2) }); }
+      const rp = rootPrior(r, R, tokens, cfg); if (rp) { r.parts.plaus += rp; r.reasons.push({ s: -1, text: 'a root before a sum usually covers the sum' }); }
       r.score = r.parts.mode + r.parts.pause + r.parts.context + r.parts.plaus;
     }
     // readings that come to the same value are one reading: merge them, keep the best-written one
