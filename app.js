@@ -1,4 +1,4 @@
-// The try-it page: hold Space (or tap the mic), say a formula, see it written, and mark whether it got it right.
+// The try-it page: hold Space (or tap the bar), say a formula, see it written, and mark whether it got it right.
 // Everything a tester does stays in their own browser until they choose to send it (Send feedback).
 (() => {
   const CFG = Object.assign({ version: '0.1.0', repo: '' }, window.SPOKEN_MATH || {});
@@ -79,9 +79,8 @@
   function meantHtml(e) {
     const alts = (e.readings || []).filter((r) => r.tex !== e.set);
     return `<div class="meant">
-      ${alts.length ? `<span class="lab">Was it one of these?</span><div class="alts">${alts.map((r, i) => `<button class="alt ${e.meant && e.meant.tex === r.tex ? 'on' : ''}" data-alt="${i}">${K(r.tex)}</button>`).join('')}</div>` : ''}
-      <span class="lab">${alts.length ? 'Or say' : 'Say'} what you meant, in words or LaTeX:</span>
-      <div class="row2"><input data-meant placeholder="like “the quantity x plus 1, all over 2”, or \\frac{x+1}{2}" value="${esc(e.meant && e.meant.text || '')}"><button class="btn small" data-a="save-meant">Save</button></div>
+      ${alts.length ? `<div class="alts">${alts.map((r, i) => `<button class="alt ${e.meant && e.meant.tex === r.tex ? 'on' : ''}" data-alt="${i}">${K(r.tex)}</button>`).join('')}</div>` : ''}
+      <div class="row2"><input data-meant placeholder="What you meant, in words or LaTeX" value="${esc(e.meant && e.meant.text || '')}"><button class="btn small" data-a="save-meant">Save</button></div>
     </div>`;
   }
   $('#log').addEventListener('click', (ev) => {
@@ -114,7 +113,7 @@
     };
     LOG.push(e); renderLog();
     const li = $(`.entry[data-id="${e.id}"]`); if (li) { li.classList.add('just'); li.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
-    flash(`Written${e.format ? ` as ${LABEL[e.format]}` : ''}. Right? Mark it below.`);
+    flash(`Written${e.format ? ` as ${LABEL[e.format]}` : ''}`);
     return e;
   }
 
@@ -171,7 +170,7 @@
       Object.assign(e, { set: r.tex, paired: r.paired, latex, out: e.fmt === 'equation' ? latex : e.fmt === 'latex' ? `$${latex}$` : SM.formatOut(r, e.fmt),
         read: SM.readBack(r.tree), picked: alt, swapped: true });
       learn(res, alt); saveLog(); renderLog(); above.innerHTML = '';
-      flash('Swapped. It will read it that way next time.');
+      flash('Swapped');
     };
     aboveT = setTimeout(() => { if (phase === 'idle' && !live && $('.card.toast', above)) above.innerHTML = ''; }, 6000);
   }
@@ -191,7 +190,7 @@
     const opts = res.readings.slice(0, 2);
     above.innerHTML = `<div class="card check" style="--n:${opts.length}"><div class="eyebrow">Which did you mean?</div>
       <div class="opts">${opts.map((r, i) => `<button class="opt" data-i="${i}"><div class="f-eq">${K(r.tex, true)}</div></button>`).join('')}</div>
-      <div class="foot"><span>${touch ? 'Tap the one you meant.' : 'Click one, press 1 or 2, or hold Space and say “the first one”.'}</span>
+      <div class="foot"><span>${touch ? '' : 'Or press 1 or 2'}</span>
         <button class="btn small" data-c="none">Neither</button></div></div>`;
     $$('.opt', above).forEach((b) => { b.onclick = () => choose(+b.dataset.i); });
     $('[data-c=none]', above).onclick = () => { const p = pending; cancel(); const e = record(p.res, 0, p.source, { asked: true }); e.verdict = 'wrong'; saveLog(); renderLog(); const n = $(`.entry[data-id="${e.id}"] [data-meant]`); n && n.focus(); };
@@ -219,24 +218,24 @@
   function idleStatus() {
     if (phase !== 'idle' || live) return;
     status.innerHTML = !SR ? 'This browser can’t hear. Use Chrome or Safari, or type.' : micBlocked ? 'The microphone is blocked for this page. Type, or allow it in the address bar.'
-      : touch ? 'Tap the mic, talk, tap again' : 'Hold <kbd>Space</kbd> and talk, or tap the mic';
+      : touch ? 'Tap the bar to talk' : 'Hold Space to talk';
   }
   const ERR = {
     'not-allowed': ['The microphone is blocked', 'Allow it for this page (the icon in the address bar), then try again. Or type below.'],
     'service-not-allowed': ['This browser won’t let the page listen', 'Try Chrome or Safari, or type below. (Some built-in app browsers block the microphone.)'],
     network: ['The speech service didn’t answer', 'Chrome sends audio to Google to transcribe it. Check your connection, or type below.'],
     'audio-capture': ['No microphone found', 'Plug one in or pick one in your system settings.'],
-    'no-speech': ['Didn’t hear anything', touch ? 'Tap the mic, talk, then tap it again.' : 'Hold Space while you talk, and let go when you’re done.'],
+    'no-speech': ['Didn’t hear anything', touch ? 'Tap the bar, talk, then tap it again.' : 'Hold Space while you talk, and let go when you’re done.'],
     'no-audio': ['The mic didn’t start', 'Try again. If it keeps happening, reload the page or use Chrome.'],
   };
 
   // ── voice ──
   let live = null, rec = null, meter = null;
   function askMic() {
-    message('Turning on the microphone', `Your browser asks once. Allow it, then ${touch ? 'tap the mic' : 'hold Space'} and say a formula.`);
+    message('Turning on the microphone', `Your browser asks once. Allow it, then ${touch ? 'tap the bar' : 'hold Space'} and say a formula.`);
     navigator.mediaDevices.getUserMedia({ audio: true }).then((s) => {
       s.getTracks().forEach((t) => t.stop()); micState = 'granted';
-      message('The mic is on', `${touch ? 'Tap the mic' : 'Hold Space'} and say a formula. Let go and it’s written.`);
+      message('The mic is on', `${touch ? 'Tap the bar' : 'Hold Space'} and say a formula. Let go and it’s written.`);
       aboveT = setTimeout(() => { if (phase === 'idle' && !live) above.innerHTML = ''; }, 4000);
     }).catch(() => { micBlocked = true; message(...ERR['not-allowed']); });
   }
@@ -249,7 +248,7 @@
     const forChoice = phase === 'check';
     const L = live = { words: [], times: [], start: performance.now(), forChoice, hands: mode === 'hands', done: false, audio: false, error: null };
     rec = new SR(); rec.lang = 'en-US'; rec.continuous = true; rec.interimResults = true; rec.maxAlternatives = 1;
-    rec.onaudiostart = () => { L.audio = true; if (L !== live) return; mic.classList.remove('wait'); status.textContent = forChoice ? 'Say “first”, “second” or “third”' : L.hands ? 'Listening. Tap the mic when you’re done.' : 'Listening. Let go when you’re done.'; if (!forChoice) liveCard(L.words); startMeter(L); };
+    rec.onaudiostart = () => { L.audio = true; if (L !== live) return; mic.classList.remove('wait'); status.textContent = forChoice ? 'Say “first”, “second” or “third”' : L.hands ? 'Listening' : 'Listening'; if (!forChoice) liveCard(L.words); startMeter(L); };
     rec.onresult = (e) => {
       let text = '';
       for (let k = 0; k < e.results.length; k++) text += e.results[k][0].transcript + ' ';
@@ -285,8 +284,9 @@
     run({ words: L.words }, 'voice');
   }
   async function startMeter(L) {
-    const ring = $('#level');
-    if (SIM) return;
+    // the bar's bars move with your voice
+    const bars = [...mic.querySelectorAll('i')];
+    if (SIM) return;   // no microphone to meter; the bars keep their CSS motion
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       if (L !== live) { stream.getTracks().forEach((t) => t.stop()); return; }
@@ -294,18 +294,21 @@
       ac.createMediaStreamSource(stream).connect(an);
       const buf = new Uint8Array(an.fftSize);
       meter = { stream, ac, raf: 0 };
+      mic.classList.add('metered');
       const tick = () => {
         an.getByteTimeDomainData(buf);
         let s = 0; for (let k = 0; k < buf.length; k++) { const d = (buf[k] - 128) / 128; s += d * d; }
-        ring.style.transform = `scale(${1 + Math.min(1, Math.sqrt(s / buf.length) * 6) * 0.35})`;
+        const lvl = Math.min(1, Math.sqrt(s / buf.length) * 7), t = performance.now() / 150;
+        bars.forEach((b, k) => { b.style.height = (5 + lvl * 17 * (0.55 + 0.45 * Math.sin(k * 1.9 + t))).toFixed(1) + 'px'; });
         meter.raf = requestAnimationFrame(tick);
       };
       tick();
-    } catch (e) { /* no level ring; voice still works */ }
+    } catch (e) { /* the bars keep their CSS motion; voice still works */ }
   }
   function stopMeter() {
     if (meter) { cancelAnimationFrame(meter.raf); meter.stream.getTracks().forEach((t) => t.stop()); meter.ac.close(); meter = null; }
-    $('#level').style.transform = '';
+    mic.classList.remove('metered');
+    mic.querySelectorAll('i').forEach((b) => { b.style.height = ''; });
   }
   const hear = (text) => { if (!text || !('speechSynthesis' in window)) return; speechSynthesis.cancel(); speechSynthesis.speak(new SpeechSynthesisUtterance(text)); };
   function copy(text, done) {
@@ -348,7 +351,7 @@
   const field = $('#field'); field.value = S.field;
   field.addEventListener('change', () => { S.field = field.value; saveSettings(); });
   $('#settings-btn').addEventListener('click', () => $('#settings').showModal());
-  $('#forget').addEventListener('click', () => { MEM = {}; saveMem(); flash('Forgotten. It will ask again when it can’t tell.'); });
+  $('#forget').addEventListener('click', () => { MEM = {}; saveMem(); flash('Forgotten'); });
   [['style', 'style'], ['unsure', 'unsure'], ['pauses', 'pauses'], ['tester', 'tester']].forEach(([id, k]) => {
     const el = $('#' + id); el.value = S[k];
     el.addEventListener(id === 'tester' ? 'input' : 'change', () => { S[k] = el.value; saveSettings(); });
@@ -373,7 +376,7 @@
   }
   $('#feedback-btn').addEventListener('click', () => {
     const t = tally();
-    $('#fb-summary').textContent = t.n ? `${t.n} formulas so far: ${t.right} marked right, ${t.wrong} not quite, ${t.n - t.right - t.wrong} not marked. The ones marked “not quite” are the most useful.` : 'Nothing to send yet. Say a few formulas first.';
+    $('#fb-summary').textContent = t.n ? `${t.n} formulas so far: ${t.right} marked right, ${t.wrong} not quite, ${t.n - t.right - t.wrong} not marked.` : 'Nothing to send yet. Say a few formulas first.';
     $('#fb-issue').hidden = !CFG.repo;
     $('#fb-how').textContent = CFG.repo ? 'The issue opens with your report filled in. You can also copy it, or attach the downloaded file.' : 'Paste the report into a message or an issue, or attach the downloaded file. It has what you said, what was written, and what you marked.';
     $('#feedback').showModal();

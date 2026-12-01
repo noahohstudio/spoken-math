@@ -4,10 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Spoken Math</title>
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#191816">
 <meta name="description" content="Say a formula out loud and see it written. A prototype for testing how people speak math.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&display=swap">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
 <link rel="stylesheet" href="style.css">
 </head>
@@ -26,8 +28,7 @@
 <main class="page">
   <section class="intro" id="intro">
     <h1>Say a formula. See it written.</h1>
-    <p>Hold <kbd>Space</kbd> (or tap the mic), say any formula the way you normally would, and let go. Then tell it whether it got it right. Every miss teaches it something.</p>
-    <p class="hint">Try “P of A given B equals P of A intersect B over P of B”, or “x equals negative b plus or minus the square root of b squared minus four a c, all over two a”. Add “as LaTeX” or “as code” to get it in that format.</p>
+    <p>Hold <kbd>Space</kbd> to talk.</p>
   </section>
   <ol class="log" id="log"></ol>
 </main>
@@ -35,7 +36,7 @@
 <div class="dock" id="dock">
   <div class="above" id="above"></div>
   <div class="controls">
-    <button class="mic" id="mic" aria-label="Talk"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg><span class="level" id="level"></span></button>
+    <button class="bar idle" id="mic" aria-label="Talk"><span class="w"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span></button>
     <form class="type" id="type" autocomplete="off"><input id="typed" placeholder="Or type what you’d say" spellcheck="false" aria-label="Type what you would say"><button class="btn" type="submit">Go</button></form>
   </div>
   <div class="status" id="status"></div>
