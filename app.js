@@ -1,7 +1,7 @@
 // The try-it page: hold Space (or tap the bar), say a formula, see it written, and mark whether it got it right.
 // Everything a tester does stays in their own browser until they choose to send it (Log).
 (() => {
-  const CFG = Object.assign({ version: '0.2.0', repo: '' }, window.SPOKEN_MATH || {});
+  const CFG = Object.assign({ version: '0.2.1', repo: '' }, window.SPOKEN_MATH || {});
   const SM = window.SpokenMath;
   SM.setLibrary(window.SpokenMathFormulas.formulas);
   SM.setFormats([]);

@@ -81,8 +81,13 @@ Run them with `node tests/run.js`.
 | Formats said with a formula ("…, as LaTeX") | 100% heard, and the formula still right |
 | The same 56 formulas said messily: fillers, hedges ("I think it's"), stutters, restarts, corrections ("cubed, I mean, squared"), mishearings | 87% right with no check (42% before the speech cleanup); 0 crashes in 1,320 tries |
 | Sloppy or plain wrong phrases ("plus times three", "x squared equals negative one") | 38 of 40 refused or written as said |
+| Phrasings written by people who never saw the engine (180: natural, messy, tricky) | 37% right with no check (32% before the fixes below) |
+| …with words around the formula ("the force is …", "…, coulomb's law"), never seen before | 8 of 30 right, 5 written as nothing (1 and 19 before) |
+| …with structure said after the parts ("…, and that whole thing is squared"), never seen before | 2 of 29 right |
 
 The messy-speech numbers come from `node tests/stress.js` (add `--raw` to see the engine without its speech cleanup).
+The stress test's phrasings were written alongside the cleanup, so they flatter it; the phrasings written blind are the
+honest number.
 
 ### What it gets wrong (known gaps)
 
@@ -93,6 +98,9 @@ The messy-speech numbers come from `node tests/stress.js` (add `--raw` to see th
 - **Long probability formulas** like the binomial and Poisson distributions, and the normal density, when said
   naturally.
 - **"And" and "or" as intersection and union.** Say "intersect" and "union" for now.
+- **Structure said after the parts.** "…, and that whole thing is squared", "take the square root of all that", "you
+  integrate that from 0 to 3", "… on top, … on the bottom" and "in parentheses" work. Most other ways of saying it
+  ("flip it", "make that negative", "add those up for i from one to n") don't yet.
 - **Pauses in odd places.** A pause in the middle of a name ("m … one") can split it.
 - **Corrections that don't say what they replace.** "y, no, x" and "cubed, I mean, squared" work; "no, all over two a"
   doesn't yet.

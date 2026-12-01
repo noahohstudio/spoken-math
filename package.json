@@ -1,6 +1,6 @@
 {
   "name": "spoken-math",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "description": "Say a formula out loud and see it written. A prototype engine for testing how people speak math.",
   "scripts": {
