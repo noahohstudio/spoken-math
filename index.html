@@ -24,7 +24,11 @@
 
 <main class="page">
   <section class="intro" id="intro">
-    <p>Hold <kbd>Space</kbd> to talk.</p>
+    <div class="intro-in">
+      <h1>Say a formula. It writes it.</h1>
+      <p>Hold <kbd>Space</kbd> or tap the bar, and say a formula from your classes the way you’d say it to a classmate. Let go, then mark it <b>Yes</b> or <b>Not quite</b>.</p>
+      <p class="fine">Chrome or Safari, on a computer. Allow the microphone when asked, or type instead.</p>
+    </div>
   </section>
   <ol class="log" id="log"></ol>
 </main>
@@ -60,9 +64,10 @@
     <p id="fb-summary">Nothing yet.</p>
     <label class="row col"><span>Notes</span><textarea id="fb-note" rows="3"></textarea></label>
     <div class="fb-actions">
-      <button type="button" class="btn" id="fb-issue" hidden>Open a GitHub issue</button>
       <button type="button" class="btn" id="fb-copy">Copy a report</button>
+      <button type="button" class="btn" id="fb-email" hidden>Email it</button>
       <button type="button" class="btn ghost" id="fb-download">Download your log</button>
+      <button type="button" class="btn ghost" id="fb-issue" hidden>Open a GitHub issue</button>
     </div>
     <p class="fine" id="fb-how">Paste the report into a GitHub issue or a message, or attach the downloaded file. It has what you said, what was written, and what you marked.</p>
     <div class="end"><button type="button" class="btn ghost danger" id="fb-clear">Clear the log</button><button class="btn">Close</button></div>

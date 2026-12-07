@@ -1,0 +1,482 @@
+[
+  {
+    "id": "E01",
+    "course": "Algebra",
+    "name": "Distance formula",
+    "said": "so the distance between those two points is uh the square root of x two minus x one squared plus y two minus y one squared, and honestly that is just pythagoras wearing a fake mustache",
+    "tex": "\\sqrt{(x_{2} - x_{1})^{2} + (y_{2} - y_{1})^{2}}",
+    "kind": "frame"
+  },
+  {
+    "id": "E02",
+    "course": "Algebra",
+    "name": "Compound interest",
+    "said": "okay for number seven the amount after t years is p times one plus r over n to the n t, and n is how many times a year it compounds, not the number of years, people mix those up every single semester",
+    "tex": "P(1 + \\frac{r}{n})^{nt}",
+    "kind": "frame"
+  },
+  {
+    "id": "E03",
+    "course": "Algebra",
+    "name": "Law of cosines",
+    "said": "since we have two sides and the angle between them it is the law of cosines, c squared equals a squared plus b squared plus, sorry minus, 2 a b cos capital c, and capital c is the angle, lowercase c is the side",
+    "tex": "c^{2} = a^{2} + b^{2} - 2ab\\cos C",
+    "kind": "frame"
+  },
+  {
+    "id": "E04",
+    "course": "Algebra",
+    "name": "Double angle sine",
+    "said": "reminder from last week, sine of two theta is two sine theta cos theta",
+    "tex": "\\sin(2\\theta) = 2\\sin\\theta\\cos\\theta",
+    "kind": "frame"
+  },
+  {
+    "id": "E05",
+    "course": "Algebra",
+    "name": "Slope",
+    "said": "slope is just y two minus y one over x two minus x one, you have seen this a hundred times",
+    "tex": "\\frac{y_{2} - y_{1}}{x_{2} - x_{1}}",
+    "kind": "frame"
+  },
+  {
+    "id": "E06",
+    "course": "Algebra",
+    "name": "Geometric series sum",
+    "said": "um the sum of the first n terms of a geometric series is a times one minus r to the n over one minus r, and that only works if r is not one, otherwise you are dividing by zero which, you know, bad",
+    "tex": "\\frac{a(1 - r^{n})}{1 - r}",
+    "kind": "frame"
+  },
+  {
+    "id": "E07",
+    "course": "Algebra",
+    "name": "Completed square",
+    "said": "after completing the square you get x plus b over 2 a, and that whole thing is squared, equals b squared minus 4 a c over 4 a squared",
+    "tex": "(x + \\frac{b}{2a})^{2} = \\frac{b^{2} - 4ac}{4a^{2}}",
+    "kind": "after"
+  },
+  {
+    "id": "E08",
+    "course": "Algebra",
+    "name": "Half-angle sine",
+    "said": "sine of theta over two equals plus or minus, um, one minus cos theta over two, and the square root goes over that entire fraction, you pick the sign from the quadrant",
+    "tex": "\\sin(\\frac{\\theta}{2}) = \\pm\\sqrt{\\frac{1 - \\cos\\theta}{2}}",
+    "kind": "after"
+  },
+  {
+    "id": "E09",
+    "course": "Algebra",
+    "name": "Rational expression",
+    "said": "so after combining everything you have 3 x squared minus 12 on the top and x minus 2 on the bottom, and then you factor the top",
+    "tex": "\\frac{3x^{2} - 12}{x - 2}",
+    "kind": "after"
+  },
+  {
+    "id": "E10",
+    "course": "Algebra",
+    "name": "Log of a product",
+    "said": "log base 3 of, uh, x plus 1 times x minus 4, and the log is of the whole product, not just the first factor",
+    "tex": "\\log_{3}((x + 1)(x - 4))",
+    "kind": "after"
+  },
+  {
+    "id": "E11",
+    "course": "Algebra",
+    "name": "Cube root",
+    "said": "eight x cubed plus one … and take the cube root of that, the whole thing, not just the eight x cubed",
+    "tex": "\\sqrt[3]{8x^{3} + 1}",
+    "kind": "after"
+  },
+  {
+    "id": "E12",
+    "course": "Algebra",
+    "name": "Flipped identity",
+    "said": "start from one plus tan squared x, then flip it, one over all of that, and that is cos squared x",
+    "tex": "\\frac{1}{1 + \\tan^{2} x} = \\cos^{2} x",
+    "kind": "after"
+  },
+  {
+    "id": "E13",
+    "course": "Calculus",
+    "name": "Limit definition of derivative",
+    "said": "by definition f prime of x is the limit as h goes to zero of f of x plus h minus f of x, all over h, and yes you have to write the limit on every line or you lose points, i do not make the rules",
+    "tex": "f'(x) = \\lim_{h \\to 0} \\frac{f(x + h) - f(x)}{h}",
+    "kind": "frame"
+  },
+  {
+    "id": "E14",
+    "course": "Calculus",
+    "name": "Arc length",
+    "said": "for the arc length you want the integral from a to b of the square root of one plus f prime of x squared d x, and heads up most of these do not have a nice antiderivative so the calculator is your friend",
+    "tex": "\\int_{a}^{b} \\sqrt{1 + (f'(x))^{2}} \\,dx",
+    "kind": "frame"
+  },
+  {
+    "id": "E15",
+    "course": "Calculus",
+    "name": "Product rule",
+    "said": "product rule real quick, d d x of f times g is f prime g plus f g prime, order does not matter since it is a sum",
+    "tex": "\\frac{d}{dx}(fg) = f'g + fg'",
+    "kind": "frame"
+  },
+  {
+    "id": "E16",
+    "course": "Calculus",
+    "name": "Taylor series of e to the x",
+    "said": "so the taylor series for e to the x around zero is the sum from n equals zero to infinity of x to the n over n factorial, which is kind of the whole reason everyone loves e",
+    "tex": "\\sum_{n=0}^{\\infty} \\frac{x^{n}}{n!}",
+    "kind": "frame"
+  },
+  {
+    "id": "E17",
+    "course": "Calculus",
+    "name": "Disk method volume",
+    "said": "okay so when you spin it around the x axis the volume is pi times the integral from zero to two of x to the fourth d x, because the radius is x squared and then you square it again",
+    "tex": "\\pi\\int_{0}^{2} x^{4} \\,dx",
+    "kind": "frame"
+  },
+  {
+    "id": "E18",
+    "course": "Calculus",
+    "name": "Sine over x limit",
+    "said": "the classic one, limit as x goes to zero of sine x over x equals one, and you cannot use derivatives to prove it because that is circular, i will check",
+    "tex": "\\lim_{x \\to 0} \\frac{\\sin x}{x} = 1",
+    "kind": "frame"
+  },
+  {
+    "id": "E19",
+    "course": "Calculus",
+    "name": "FTC part one",
+    "said": "so this is fundamental theorem part one, d d x of the integral from zero to x of e to the t squared d t is just e to the x squared, and there is no elementary antiderivative so this is like the only way to do it",
+    "tex": "\\frac{d}{dx}\\int_{0}^{x} e^{t^{2}} \\,dt = e^{x^{2}}",
+    "kind": "frame"
+  },
+  {
+    "id": "E20",
+    "course": "Calculus",
+    "name": "Arctan integral",
+    "said": "so you have one over x squared plus one, then you integrate that from zero to one d x, and you should land on pi over 4",
+    "tex": "\\int_{0}^{1} \\frac{1}{x^{2} + 1} \\,dx = \\frac{\\pi}{4}",
+    "kind": "after"
+  },
+  {
+    "id": "E21",
+    "course": "Calculus",
+    "name": "Derivative of a polynomial",
+    "said": "three x squared minus 2 x plus 7, wait no it is minus 7, and we are taking d d x of all of that",
+    "tex": "\\frac{d}{dx}(3x^{2} - 2x - 7)",
+    "kind": "after"
+  },
+  {
+    "id": "E22",
+    "course": "Calculus",
+    "name": "Basel sum",
+    "said": "one over k squared, summed from k equals one all the way up to infinity, and that comes out to pi squared over six which still blows my mind",
+    "tex": "\\sum_{k=1}^{\\infty} \\frac{1}{k^{2}} = \\frac{\\pi^{2}}{6}",
+    "kind": "after"
+  },
+  {
+    "id": "E23",
+    "course": "Calculus",
+    "name": "Limit defining e",
+    "said": "one plus one over n, raised to the n, and then you let n go to infinity, that limit is e",
+    "tex": "\\lim_{n \\to \\infty} (1 + \\frac{1}{n})^{n} = e",
+    "kind": "after"
+  },
+  {
+    "id": "E24",
+    "course": "Calculus",
+    "name": "Integrating factor",
+    "said": "so for the integrating factor you take the integral of p of x d x and then you stick that up in the exponent of e",
+    "tex": "e^{\\int p(x) \\,dx}",
+    "kind": "after"
+  },
+  {
+    "id": "E25",
+    "course": "Calculus",
+    "name": "Partial fractions log",
+    "said": "it comes out to one half ln, and then inside the log you have the absolute value of x minus 1 over x plus 1, plus c",
+    "tex": "\\frac{1}{2}\\ln|\\frac{x - 1}{x + 1}| + C",
+    "kind": "after"
+  },
+  {
+    "id": "E26",
+    "course": "Calculus",
+    "name": "Negated antiderivative",
+    "said": "for the antiderivative of e to the minus two x you get e to the minus two x divided by two, and then a minus sign on the whole thing, plus c",
+    "tex": "-\\frac{e^{-2x}}{2} + C",
+    "kind": "after"
+  },
+  {
+    "id": "E27",
+    "course": "Probability",
+    "name": "At least one six",
+    "said": "so the probability of getting at least one six in four rolls is one minus five sixths to the fourth, which comes out just over a half, that is the bet gamblers used to make money on",
+    "tex": "1 - (\\frac{5}{6})^{4}",
+    "kind": "frame"
+  },
+  {
+    "id": "E28",
+    "course": "Probability",
+    "name": "Expected number of sixes",
+    "said": "the expected number of sixes in sixty rolls is, um, sixty times one sixth, nothing fancy, linearity does all the work",
+    "tex": "60 \\times \\frac{1}{6}",
+    "kind": "frame"
+  },
+  {
+    "id": "E29",
+    "course": "Probability",
+    "name": "Geometric mean",
+    "said": "for a geometric random variable the expected value of x is one over p, so if you are waiting for a six it takes six rolls on average, which feels wrong but is not",
+    "tex": "\\mathbb{E}[X] = \\frac{1}{p}",
+    "kind": "frame"
+  },
+  {
+    "id": "E30",
+    "course": "Probability",
+    "name": "Three heads in a row",
+    "said": "the odds that the coin lands heads three times in a row are one half cubed, and yeah i know technically odds and probability are not the same thing, please do not email me",
+    "tex": "(\\frac{1}{2})^{3}",
+    "kind": "frame"
+  },
+  {
+    "id": "E31",
+    "course": "Probability",
+    "name": "Bayes rule",
+    "said": "by bayes, p of a given b equals p of b given a times p of a over p of b, and the denominator is usually the annoying part where you need total probability",
+    "tex": "P(A \\mid B) = \\frac{P(B \\mid A)P(A)}{P(B)}",
+    "kind": "frame"
+  },
+  {
+    "id": "E32",
+    "course": "Probability",
+    "name": "Standard error",
+    "said": "the standard error of the mean is sigma over root n, which is why quadrupling your sample only cuts the error in half",
+    "tex": "\\frac{\\sigma}{\\sqrt{n}}",
+    "kind": "frame"
+  },
+  {
+    "id": "E33",
+    "course": "Probability",
+    "name": "Confidence interval",
+    "said": "like for a ninety five percent interval it is x bar plus or minus one point nine six times sigma over the square root of n, assuming you know sigma, which in real life you basically never do",
+    "tex": "\\bar{x} \\pm 1.96\\frac{\\sigma}{\\sqrt{n}}",
+    "kind": "frame"
+  },
+  {
+    "id": "E34",
+    "course": "Probability",
+    "name": "Binomial exactly three",
+    "said": "the probability of exactly three successes is, uh, point four to the third times point six to the seventh, and then ten choose three in front of all of that for the orderings",
+    "tex": "\\binom{10}{3}(0.4)^{3}(0.6)^{7}",
+    "kind": "after"
+  },
+  {
+    "id": "E35",
+    "course": "Probability",
+    "name": "Normal density",
+    "said": "you have x minus mu squared over two sigma squared, make that negative, and the whole thing is the exponent on e, then there is a one over sigma root two pi out front",
+    "tex": "\\frac{1}{\\sigma\\sqrt{2\\pi}}e^{-\\frac{(x - \\mu)^{2}}{2\\sigma^{2}}}",
+    "kind": "after"
+  },
+  {
+    "id": "E36",
+    "course": "Probability",
+    "name": "Sample standard deviation",
+    "said": "x i minus x bar, squared, add those up for i from one to n, divide the whole sum by n minus one, and then square root everything at the end, that gives you s",
+    "tex": "s = \\sqrt{\\frac{\\sum_{i=1}^{n} (x_{i} - \\bar{x})^{2}}{n - 1}}",
+    "kind": "after"
+  },
+  {
+    "id": "E37",
+    "course": "Probability",
+    "name": "Complement rule",
+    "said": "the probability that x is greater than 2 is, uh, take p of x less than or equal to two, and then one minus that",
+    "tex": "P(X > 2) = 1 - P(X \\le 2)",
+    "kind": "after"
+  },
+  {
+    "id": "E38",
+    "course": "Probability",
+    "name": "Poisson pmf",
+    "said": "poisson, so lambda to the k, e to the negative lambda, multiply those, and that whole product goes over k factorial",
+    "tex": "\\frac{\\lambda^{k}e^{-\\lambda}}{k!}",
+    "kind": "after"
+  },
+  {
+    "id": "E39",
+    "course": "Probability",
+    "name": "Z test statistic",
+    "said": "so for the test statistic you have x bar minus mu up top, and down below, um, sigma over root n",
+    "tex": "\\frac{\\bar{x} - \\mu}{\\frac{\\sigma}{\\sqrt{n}}}",
+    "kind": "after"
+  },
+  {
+    "id": "E40",
+    "course": "Probability",
+    "name": "Exponential mean integral",
+    "said": "the expected value of x is, um, x times lambda e to the minus lambda x, and you integrate that from zero to infinity with respect to x",
+    "tex": "\\mathbb{E}[X] = \\int_{0}^{\\infty} x\\lambda e^{-\\lambda x} \\,dx",
+    "kind": "after"
+  },
+  {
+    "id": "E41",
+    "course": "Physics",
+    "name": "Pendulum period",
+    "said": "the period of a pendulum is two pi root l over g, but only for small angles, like under fifteen degrees or so, past that it drifts",
+    "tex": "2\\pi\\sqrt{\\frac{L}{g}}",
+    "kind": "frame"
+  },
+  {
+    "id": "E42",
+    "course": "Physics",
+    "name": "Projectile range",
+    "said": "if you launch it from ground level the range is v naught squared sine two theta over g, and that is why forty five degrees gives you the max",
+    "tex": "\\frac{v_{0}^{2}\\sin(2\\theta)}{g}",
+    "kind": "frame"
+  },
+  {
+    "id": "E43",
+    "course": "Physics",
+    "name": "Constant acceleration position",
+    "said": "reading off the board, x equals x naught plus v naught t plus one half a t squared, and the a here is constant acceleration, if a changes this equation is useless",
+    "tex": "x = x_{0} + v_{0}t + \\frac{1}{2}at^{2}",
+    "kind": "frame"
+  },
+  {
+    "id": "E44",
+    "course": "Physics",
+    "name": "Coulomb force",
+    "said": "the force between the two charges is k q one q two over r, sorry r squared, and k is a huge constant so the numbers blow up really fast",
+    "tex": "\\frac{kq_{1}q_{2}}{r^{2}}",
+    "kind": "frame"
+  },
+  {
+    "id": "E45",
+    "course": "Physics",
+    "name": "Escape velocity",
+    "said": "escape velocity is the square root of two big g big m over r, and notice the mass of the rocket is not in there at all, which surprises people",
+    "tex": "\\sqrt{\\frac{2GM}{r}}",
+    "kind": "frame"
+  },
+  {
+    "id": "E46",
+    "course": "Physics",
+    "name": "Spring angular frequency",
+    "said": "for a mass on a spring omega equals root k over m, so stiffer spring faster wiggle, heavier mass slower wiggle",
+    "tex": "\\omega = \\sqrt{\\frac{k}{m}}",
+    "kind": "frame"
+  },
+  {
+    "id": "E47",
+    "course": "Physics",
+    "name": "Work by a gas",
+    "said": "uh for the thermo homework, the work done by the gas is the integral from v one to v two of p d v, and if the volume does not change the work is zero, free points",
+    "tex": "\\int_{V_{1}}^{V_{2}} P \\,dV",
+    "kind": "frame"
+  },
+  {
+    "id": "E48",
+    "course": "Physics",
+    "name": "Centripetal force",
+    "said": "m v squared, then divide by r, that is your centripetal force",
+    "tex": "\\frac{mv^{2}}{r}",
+    "kind": "after"
+  },
+  {
+    "id": "E49",
+    "course": "Physics",
+    "name": "Vector magnitude",
+    "said": "so you have x squared plus y squared plus z squared, and the magnitude is the root of that sum, all three components under it",
+    "tex": "\\sqrt{x^{2} + y^{2} + z^{2}}",
+    "kind": "after"
+  },
+  {
+    "id": "E50",
+    "course": "Physics",
+    "name": "Thin lens focal length",
+    "said": "one over d o plus one over d i, and then flip that to get f, the focal length",
+    "tex": "f = \\frac{1}{\\frac{1}{d_{o}} + \\frac{1}{d_{i}}}",
+    "kind": "after"
+  },
+  {
+    "id": "E51",
+    "course": "Physics",
+    "name": "Radioactive decay",
+    "said": "n of t equals n naught times e to the … negative lambda t, so the negative lambda t is all up in the exponent, not multiplying the e",
+    "tex": "N(t) = N_{0}e^{-\\lambda t}",
+    "kind": "after"
+  },
+  {
+    "id": "E52",
+    "course": "Physics",
+    "name": "Gravitational potential energy",
+    "said": "big g big m little m over r, and then negate the entire fraction because it is a bound system",
+    "tex": "-\\frac{GMm}{r}",
+    "kind": "after"
+  },
+  {
+    "id": "E53",
+    "course": "Physics",
+    "name": "Doppler shift",
+    "said": "so the frequency you hear is, uh, v plus v o over v minus v s, and that whole fraction gets multiplied by the source frequency f",
+    "tex": "f\\frac{v + v_{o}}{v - v_{s}}",
+    "kind": "after"
+  },
+  {
+    "id": "E54",
+    "course": "Physics",
+    "name": "Velocity from position",
+    "said": "four t cubed minus two t … d d t of that, and that is your velocity",
+    "tex": "\\frac{d}{dt}(4t^{3} - 2t)",
+    "kind": "after"
+  },
+  {
+    "id": "E55",
+    "course": "Chemistry",
+    "name": "Moles from ideal gas law",
+    "said": "rearranging the ideal gas law the number of moles is p v over r t, and keep your units straight, liters and atmospheres if you are using point oh eight two one",
+    "tex": "\\frac{PV}{RT}",
+    "kind": "frame"
+  },
+  {
+    "id": "E56",
+    "course": "Chemistry",
+    "name": "Arrhenius equation",
+    "said": "the arrhenius equation, k equals a e to the … minus e a over r t, and t has to be in kelvin, i cannot stress that enough, not celsius",
+    "tex": "k = Ae^{-\\frac{E_{a}}{RT}}",
+    "kind": "frame"
+  },
+  {
+    "id": "E57",
+    "course": "Chemistry",
+    "name": "Gibbs free energy",
+    "said": "delta g equals delta h minus t delta s, and if it comes out negative it is spontaneous, at least thermodynamically",
+    "tex": "\\Delta G = \\Delta H - T\\Delta S",
+    "kind": "frame"
+  },
+  {
+    "id": "E58",
+    "course": "Chemistry",
+    "name": "First-order half-life",
+    "said": "it is the natural log of two, and then you divide that by k, that gives the half life, only for first order though",
+    "tex": "\\frac{\\ln 2}{k}",
+    "kind": "after"
+  },
+  {
+    "id": "E59",
+    "course": "Chemistry",
+    "name": "Nernst equation",
+    "said": "r t over n f times ln q, and then you subtract all of that from e naught, that is your cell potential under nonstandard conditions",
+    "tex": "E_{0} - \\frac{RT}{nF}\\ln Q",
+    "kind": "after"
+  },
+  {
+    "id": "E60",
+    "course": "Chemistry",
+    "name": "Graham's law",
+    "said": "for graham you take the molar mass of b over the molar mass of a, and then square root that ratio, and that is how many times faster a effuses than b",
+    "tex": "\\sqrt{\\frac{M_{B}}{M_{A}}}",
+    "kind": "after"
+  }
+]

@@ -1,7 +1,7 @@
 // The try-it page: hold Space (or tap the bar), say a formula, see it written, and mark whether it got it right.
 // Everything a tester does stays in their own browser until they choose to send it (Log).
 (() => {
-  const CFG = Object.assign({ version: '0.2.1', repo: '' }, window.SPOKEN_MATH || {});
+  const CFG = Object.assign({ version: '0.3.0', repo: '', email: '' }, window.SPOKEN_MATH || {});
   const SM = window.SpokenMath;
   SM.setLibrary(window.SpokenMathFormulas.formulas);
   SM.setFormats([]);
@@ -393,10 +393,19 @@
     const t = tally();
     $('#fb-summary').textContent = t.n ? `${t.n} formulas from ${t.people} ${t.people === 1 ? 'person' : 'people'}: ${t.right} right, ${t.wrong} not quite, ${t.n - t.right - t.wrong} not marked. Courses it told: ${courses()}.` : 'Nothing yet.';
     $('#fb-issue').hidden = !CFG.repo;
-    $('#fb-how').textContent = CFG.repo ? 'The issue opens with your report filled in. You can also copy it, or attach the downloaded file.' : 'Paste the report into a message or an issue, or attach the downloaded file. It has what you said, what was written, and what you marked.';
+    $('#fb-email').hidden = !CFG.email;
+    $('#fb-how').textContent = (CFG.email ? 'Email it, or copy the report and paste it into any message. '
+      : 'Copy the report and paste it into a text or an email to whoever asked you to try this. ')
+      + 'It has what you said, what was written, and what you marked.' + (CFG.repo ? ' If you use GitHub, you can open an issue with it instead.' : '');
     $('#feedback').showModal();
   });
   $('#fb-copy').addEventListener('click', () => copy(report(), 'Copied the report'));
+  // For people without GitHub: an email with the report in it (long logs are cut; the downloaded file has everything)
+  $('#fb-email').addEventListener('click', () => {
+    const t = tally();
+    let body = report(); if (body.length > 1800) body = report(12) + '\n\n(The rest is in the log file. Download it and attach it if you can.)';
+    location.href = `mailto:${encodeURIComponent(CFG.email)}?subject=${encodeURIComponent(`Math dictation: ${t.wrong} not quite out of ${t.n}`)}&body=${encodeURIComponent(body)}`;
+  });
   $('#fb-download').addEventListener('click', () => {
     const blob = new Blob([JSON.stringify({ engine: CFG.version, browser: browser(), people: tally().people, note: $('#fb-note').value.trim(), at: new Date().toISOString(), entries: LOG }, null, 2)], { type: 'application/json' });
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `math-log-${new Date().toISOString().slice(0, 10)}.json`; a.click();

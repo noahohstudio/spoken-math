@@ -67,7 +67,7 @@
   add('REL', { op: '\\approx' }, 'is approximately equal to', 'approximately equal to', 'approximately equals', 'is approximately',
     'approximately', 'is about', 'roughly equals');
   add('REL', { op: '\\propto' }, 'is proportional to', 'proportional to');
-  add('REL', { op: '=' }, 'is defined as', 'is defined to be', 'is given by', 'comes out to', 'comes out as', 'works out to', 'works out as',
+  add('REL', { op: '=' }, 'or equivalently', 'which is the same as', 'is defined as', 'is defined to be', 'is given by', 'comes out to', 'comes out as', 'works out to', 'works out as',
     'turns out to be', 'is just', 'is equal to', 'is equals', 'equals to', 'equal to', 'is equal', 'equals', 'equal', 'is');
   add('PM', {}, 'plus or minus', 'plus minus');
   add('MP', {}, 'minus or plus');
@@ -234,6 +234,13 @@
     function readNumber(k) {
       let w = W(k);
       if (w === undefined) return null;
+      const digit = (x) => (x in ONES && ONES[x] < 10) || x === 'oh' || /^\d$/.test(x || '');
+      const dval = (x) => (/^\d$/.test(x) ? x : x === 'oh' ? '0' : String(ONES[x]));
+      if (w === 'point' && digit(W(k + 1)) && W(k + 1) !== 'oh') {
+        // "point five": no leading zero said
+        let d = '', j = k + 1; while (digit(W(j))) { d += dval(W(j)); j++; }
+        return { v: '0.' + d, len: j - k };
+      }
       if (/^\d+(\.\d+)?$/.test(w)) {
         let v = w, len = 1;
         if (W(k + 1) === 'point' && /^\d+$/.test(W(k + 2) || '')) { v += '.' + W(k + 2); len = 3; }
@@ -252,7 +259,7 @@
       let v = String(total + cur);
       if (W(k + len) === 'point') {
         let d = '', j = k + len + 1;
-        while (W(j) in ONES && ONES[W(j)] < 10 || /^\d$/.test(W(j) || '')) { d += /^\d$/.test(W(j)) ? W(j) : ONES[W(j)]; j++; }
+        while (digit(W(j))) { d += dval(W(j)); j++; }
         if (d) { v += '.' + d; len = j - k; }
       }
       return { v, len };
@@ -319,7 +326,7 @@
       const num = readNumber(i);
       if (num) {
         const after = W(i + num.len), prev = toks[toks.length - 1];
-        if (after in DENOMS && !(prev && prev.k === 'POW') && !num.v.includes('.')) {
+        if (after in DENOMS && (!(prev && prev.k === 'POW') || /s$/.test(after) || num.v === '1') && !num.v.includes('.')) {
           push('FRACW', { n: num.v, d: String(DENOMS[after]) }, i, i + num.len + 1); i += num.len + 1; continue;
         }
         push('NUM', { v: num.v }, i, i + num.len); i += num.len; continue;
@@ -335,7 +342,9 @@
         if (t.k === 'POW') {
           // "to the third", "to the nth power", "to the 4th"
           let o = W(i), ord = null, len = 1;
-          if (o in ORDS) ord = ORDS[o];
+          if (o in TENS && W(i + 1) in ORDS && /^\d$/.test(ORDS[W(i + 1)])) { ord = String(TENS[o] + +ORDS[W(i + 1)]); len = 2; }
+          else if (o in TENS && W(i + 1) === 'first') { ord = String(TENS[o] + 1); len = 2; }
+          else if (o in ORDS) ord = ORDS[o];
           else if (/^\d+th$/.test(o || '')) ord = o.replace('th', '');
           else if (letterAt(i) && W(i + 1) === 'th') { ord = letterAt(i).name; len = 2; }
           if (ord != null) {
@@ -1066,6 +1075,20 @@
   const CHUNKY = new Set(['frac', 'sqrt', 'pow', 'apply', 'func', 'sum', 'int', 'lim']);
   function walk(n, fn) { fn(n); kidsOf(n).forEach((k) => walk(k, fn)); }
   const size = (n) => { let c = 0; walk(n, () => c++); return c; };
+  // A known formula said with other letters ("y equals negative q plus or minus …") is still that formula: the same
+  // tree with every letter renamed in order of first use. Constants (e, i, pi) keep their names.
+  const KEEP_NAMES = new Set(['e', 'i', '\\pi', '\\infty']);
+  function shapeOf(tree) {
+    // rename the letters in place for the signature, then put them back
+    const map = new Map(), was = [];
+    walk(tree, (n) => {
+      if (n.t !== 'var' || KEEP_NAMES.has(String(n.name).toLowerCase())) return;
+      const key = String(n.name).toLowerCase();
+      if (!map.has(key)) map.set(key, 'q' + map.size);
+      was.push([n, n.name]); n.name = map.get(key);
+    });
+    try { return sig(strip(tree), true); } finally { was.forEach(([n, name]) => { n.name = name; }); }
+  }
   function setLibrary(items) {
     LIB = [];
     for (const it of items) {
@@ -1077,7 +1100,8 @@
       walk(it.tree, (n) => { if (CHUNKY.has(n.t) && size(n) >= 6 && !(n.t === 'pow' && n.sq)) chunks.add(sig(n, true)); });
       const casing = {};
       walk(it.tree, (n) => { if (n.t === 'var') { const k = n.name.toLowerCase(); casing[k] = casing[k] && casing[k] !== n.name ? '?' : n.name; } });
-      if (it.known !== false) LIB.push({ id: it.id, name: it.name, field: it.field, tree: it.tree, sig: sig(strip(it.tree), true), chunks, casing });
+      if (it.known !== false) LIB.push({ id: it.id, name: it.name, field: it.field, tree: it.tree, sig: sig(strip(it.tree), true), chunks, casing,
+        shape: size(it.tree) >= 8 ? shapeOf(it.tree) : null });
     }
     return LIB;
   }
@@ -1235,7 +1259,9 @@
       if (libs.length) {
         const s = sig(strip(r.tree), true);
         const full = libs.find((l) => l.sig === s);
+        const alike = full ? null : (() => { const sh = shapeOf(r.tree); return libs.find((l) => l.shape && l.shape === sh); })();
         if (full) { r.parts.context = 3; r.known = full; r.reasons.push({ s: 1, text: `known: ${full.name}` }); }
+        else if (alike) { r.parts.context = 2; r.part = alike; r.reasons.push({ s: 1, text: `shaped like ${alike.name}` }); }
         else {
           let hits = 0, name = null;
           walk(r.tree, (n) => {
@@ -1288,7 +1314,7 @@
     // sign-offs
     "i'm pretty sure", 'im pretty sure', 'pretty sure', "i'm not sure", 'im not sure', "i'm sure", "i don't know", 'i dont know', 'or whatever',
     'and so on', 'and stuff', 'if i remember right', 'if i remember correctly', 'if i remember', 'if i recall', 'i suppose', 'yeah', 'yep',
-    "that's it", 'that is it'].map((p) => p.split(' '));
+    "that's it", 'that is it', 'all the way', 'real quick', 'by the way'].map((p) => p.split(' '));
   const CORRECT = ['no wait', 'scratch that', 'or rather', 'i meant', 'i mean', 'no', 'sorry', 'wait', 'actually', 'oops'].map((p) => p.split(' '));
   const SOLO_FILLER = new Set(['um', 'uh', 'umm', 'uhh', 'er', 'erm', 'like', 'so', 'well', 'okay', 'ok']);
   const OPWORDS = new Set(['plus', 'minus', 'times', 'over', 'squared', 'cubed', 'equals', 'is', 'root', 'choose', 'factorial', 'prime', 'sub', 'sine', 'cosine', 'tangent', 'log']);
@@ -1339,7 +1365,7 @@
   // "tan x plus tan y on top, one minus tan x tan y on the bottom", "x minus three, squared". The words that say it
   // come out, and the structure goes where it belongs.
   const PAREN = new Set(['parentheses', 'parenthesis', 'parens', 'paren', 'brackets', 'bracket']);
-  const LEAD = new Set(['and', 'then', 'you', 'we', 'now', 'just']);
+  const LEAD = new Set(['and', 'then', 'you', 'we', 'now', 'just', 'are', 'also', 'so']);
   const THATN = new Set(['thing', 'sum', 'product', 'fraction', 'expression', 'total', 'ratio', 'difference', 'numerator', 'integral',
     'part', 'quantity', 'result', 'term', 'bracket', 'exponent', 'denominator', 'bottom', 'top']);
   // "that", "it", "all of that", "that whole thing", "the whole sum", "the total", "that entire fraction": its length, or 0
@@ -1351,13 +1377,15 @@
     let k = j + 1;
     if (a[k] && ['whole', 'entire'].includes(a[k].n)) k++;
     if (a[k] && a[k].n === 'top' && a[k + 1] && THATN.has(a[k + 1].n.replace(/'s$/, ''))) k++;
-    if (['that', 'this', 'the', 'it', 'everything'].includes(w) && a[k] && THATN.has(a[k].n.replace(/'s$/, ''))) return k + 1 - i;
-    if (['that', 'this', 'it', 'everything'].includes(w) && k === j + 1) return j + 1 - i;
+    if (['that', 'this', 'the', 'it', 'everything', 'those', 'these'].includes(w) && a[k] && THATN.has(a[k].n.replace(/'s$/, ''))) return k + 1 - i;
+    if (['that', 'this', 'it', 'everything', 'those', 'them', 'these'].includes(w) && k === j + 1) return j + 1 - i;
     return 0;
   }
   const VERBS = [
     ['take the derivative of', 'deriv'], ['the derivative of', 'deriv'], ['derivative of', 'deriv'], ['differentiate', 'deriv'],
-    ['take d d x of', 'deriv'], ['d d x of', 'deriv'], ['d by d x of', 'deriv'],
+    ...['x', 't', 'y', 'u', 's', 'r', 'z'].flatMap((L) => [[`take d d ${L} of`, 'deriv:' + L], [`taking d d ${L} of`, 'deriv:' + L], [`d d ${L} of`, 'deriv:' + L],
+      [`d by d ${L} of`, 'deriv:' + L], [`take d by d ${L} of`, 'deriv:' + L]]),
+    ['multiply', 'mul'], ['taking the derivative of', 'deriv'], ['flip', 'recip'], ['negate', 'neg'], ['make', 'make'], ['add', 'addup'],
     ['take the integral of', 'int'], ['the integral of', 'int'], ['integrate', 'int'],
     ['take the sum of', 'sum'], ['add up', 'sum'], ['sum up', 'sum'], ['sum', 'sum'],
     ['divide', 'div'], ['subtract', 'sub'], ['take one over', 'recip'], ['one over', 'recip'], ['take the reciprocal of', 'recip'],
@@ -1380,28 +1408,40 @@
   function boundsAt(a, i) {
     if (!a[i] || a[i].n !== 'from') return null;
     let j = i + 1; while (a[j] && a[j].n !== 'to') j++;
-    if (!a[j] || j === i + 1 || j - i > 6) return null;
+    if (!a[j] || j === i + 1 || j - i > 7) return null;
     let e = j + 1; while (a[e] && e - j <= 3 && (kindOf(a[e].n) !== 'word' || ['infinity', 'negative', 'minus', 'pi'].includes(same(a[e].n)))) e++;
     if (e === j + 1) return null;
-    return { s: i, e, lo: text(a, i + 1, j), hi: text(a, j + 1, e) };
+    const lo = j - 1 > i && a[j - 1].n === 'up' ? j - 1 : j;   // "from one up to n"
+    return { s: i, e, lo: text(a, i + 1, lo), hi: text(a, j + 1, e) };
   }
   const varIn = (a, s, e) => { const ls = a.slice(s, e).map((x) => same(x.n)).filter((w) => /^[a-z]$/.test(w)); return ls.includes('x') ? 'x' : ls.includes('t') ? 't' : ls[0] || 'x'; };
   // apply an operation to the words s..e-1; extra words s2..e2 (the op's own words) come out
-  function operate(ctx, a, s, e, kind, opS, opE) {
+  function operate(ctx, a, s, e, kind, opS, opE, index) {
     const { drop, rewrite } = ctx;
     let b = null, cut = [opS, opE], tail = '';
-    if (kind === 'int' || kind === 'sum') { b = boundsAt(a, opE); if (b) cut = [opS, b.e]; }
-    if (kind === 'div' || kind === 'raise') {
+    if (kind === 'int' || kind === 'sum') {
+      b = boundsAt(a, opE);
+      if (b) { cut = [opS, b.e]; if (index && !/\bequals?\b/.test(b.lo)) b.lo = index + ' equals ' + b.lo; }
+      // "… with respect to x": the variable, said after
+      if (b && a[b.e] && a[b.e].n === 'with' && a[b.e + 1] && a[b.e + 1].n === 'respect' && a[b.e + 2] && a[b.e + 2].n === 'to' && a[b.e + 3]) { cut = [opS, b.e + 4]; b.v = same(a[b.e + 3].n); }
+    }
+    if (kind === 'div' || kind === 'raise' || kind === 'mul') {
       // "divide that by X": X stays where it is; "raise that to the n" keeps "to the n"
-      const k = a[opE] && ((kind === 'div' && a[opE].n === 'by') || (kind === 'raise' && a[opE].n === 'to')) ? opE + (kind === 'div' ? 1 : 0) : -1;
+      const k = a[opE] && (((kind === 'div' || kind === 'mul') && a[opE].n === 'by') || (kind === 'raise' && a[opE].n === 'to')) ? opE + (kind === 'raise' ? 0 : 1) : -1;
       if (k < 0) return false;
       cut = [opS, k];
-      tail = kind === 'div' ? 'end quantity over' : 'end quantity';
+      tail = kind === 'div' ? 'end quantity over' : kind === 'mul' ? 'end quantity times' : 'end quantity';
+      // a divisor of several terms, up to the next step ("…, divide by m one plus m two, multiply by g")
+      if (kind === 'div') {
+        let k2 = k; while (a[k2] && kindOf(a[k2].n) === 'word' && mathIn([a[k2]]).strong === 0) k2++;   // "by the total mass, m one plus m two"
+        let x = k2; while (a[x] && !relLen(a, x) && !['then', 'and', 'multiply', 'divide', 'add', 'subtract', 'square', 'take'].includes(a[x].n) && !(x > k2 && /[,…]$/.test(String(a[x - 1].raw)))) x++;
+        if (x - k2 > 1) { rewrite(a[k2], 'the quantity ' + a[k2].raw); rewrite(a[x - 1], String(a[x - 1].raw).replace(/[,…]+$/, '') + ' end quantity'); }
+      }
     }
     if (kind === 'sub') {
       // "subtract that from one": one minus (that)
       if (!(a[opE] && a[opE].n === 'from') || !a[opE + 1]) return false;
-      let f = opE + 1; while (a[f] && kindOf(a[f].n) !== 'word') f++;
+      let f = opE + 1; while (a[f] && (kindOf(a[f].n) !== 'word' || ['naught', 'sub', 'bar', 'hat', 'prime'].includes(a[f].n))) f++;
       if (f === opE + 1) return false;
       rewrite(a[s], text(a, opE + 1, f) + ' minus the quantity ' + a[s].raw);
       rewrite(a[e - 1], a[e - 1].raw + ' end quantity');
@@ -1416,12 +1456,13 @@
       drop(a.slice(opS, f), 'grouping');
       return true;
     }
-    const v = varIn(a, s, e);
+    const v = kind.startsWith('deriv:') ? kind.slice(6) : (b && b.v) || varIn(a, s, e);
+    if (kind.startsWith('deriv:')) kind = 'deriv';
     const PRE = {
-      deriv: ['d by d ' + v + ' of the quantity', 'end quantity'],
+      deriv: ['d by d ' + v + ' of the quantity', 'end quantity'], neg: ['negative the quantity', 'end quantity'],
       int: [b ? `the integral from ${b.lo} to ${b.hi} of the quantity` : 'the integral of the quantity', 'end quantity d ' + v],
       sum: [b ? `the sum from ${b.lo} to ${b.hi} of the quantity` : 'the sum of the quantity', 'end quantity'],
-      div: ['the quantity', tail], raise: ['the quantity', tail], recip: ['1 over the quantity', 'end quantity'],
+      div: ['the quantity', tail], raise: ['the quantity', tail], mul: ['the quantity', tail], recip: ['1 over the quantity', 'end quantity'],
       sq: ['the quantity', 'end quantity squared'], cube: ['the quantity', 'end quantity cubed'], op: ['the quantity', 'end quantity'],
       root: [/^(the )?(square |cube )?root\b/.test(a.slice(s, s + 4).map((x) => same(x.n)).join(' ')) ? '' : 'the square root of', 'end root'],
       cuberoot: ['the cube root of', 'end root'], abs: ['the absolute value of', 'end absolute value'],
@@ -1439,10 +1480,30 @@
         const s = sideStart(a, i);
         if (s >= i || mathIn(a.slice(s, i)).strong < 1) continue;
         // "take the derivative of that", "divide that by n", "square root of all that"
+        // "and then you let n go to infinity": the limit of what came before
+        if (a[v] && a[v].n === 'let' && a[v + 1] && /^[a-z]$/.test(same(a[v + 1].n)) && a[v + 2] && ['go', 'goes', 'tend', 'tends', 'approach', 'approaches'].includes(a[v + 2].n)) {
+          let f = v + 3; if (a[f] && a[f].n === 'to') f++;
+          const f0 = f; while (a[f] && f - f0 < 3 && (kindOf(a[f].n) !== 'word' || ['infinity', 'negative', 'minus'].includes(same(a[f].n)))) f++;
+          if (f > f0) { wrap(ctx.rewrite, a, s, i, `the limit as ${same(a[v + 1].n)} approaches ${text(a, f0, f)} of the quantity`, 'end quantity'); ctx.drop(a.slice(i, f), 'grouping'); done = true; continue; }
+        }
+        // "ten choose three in front of all of that": a factor said after, in front of everything before it
+        if (a[v] && a[v].n === 'in' && a[v + 1] && a[v + 1].n === 'front' && a[v + 2] && a[v + 2].n === 'of' && thatAt(a, v + 3)) {
+          let xs = v; while (xs > s && !['then', 'and'].includes(a[xs - 1].n)) xs--;
+          let ee = xs; while (ee > s && LEAD.has(a[ee - 1].n)) ee--;
+          if (xs < v && ee > s) { ctx.rewrite(a[s], text(a, xs, v) + ' times the quantity ' + a[s].raw); ctx.rewrite(a[ee - 1], a[ee - 1].raw + ' end quantity'); ctx.drop(a.slice(ee, v + 3 + thatAt(a, v + 3)), 'grouping'); done = true; continue; }
+        }
         const vb = VERBS.find((p) => phraseAt(a, v, p.w));
         if (vb) {
-          const L = thatAt(a, v + vb.w.length);
-          if (L) { done = operate(ctx, a, s, i, vb.kind, i, v + vb.w.length + L); continue; }
+          const at = v + vb.w.length, L = thatAt(a, at);
+          if (vb.kind === 'make') { if (L && a[at + L] && a[at + L].n === 'negative') done = operate(ctx, a, s, i, 'neg', i, at + L + 1); continue; }
+          if (vb.kind === 'addup') {
+            if (!L) continue;
+            let j = at + L; if (a[j] && a[j].n === 'up') j++;
+            let index = null; if (a[j] && a[j].n === 'for' && a[j + 1] && /^[a-z]$/.test(same(a[j + 1].n))) { index = same(a[j + 1].n); j += 2; }
+            done = operate(ctx, a, s, i, 'sum', i, j, index); continue;
+          }
+          if (L) { done = operate(ctx, a, s, i, vb.kind, i, at + L); continue; }
+          if ((vb.kind === 'div' || vb.kind === 'mul') && a[at] && a[at].n === 'by') { done = operate(ctx, a, s, i, vb.kind, i, at); continue; }   // "then divide by r"
         }
         // "that whole thing is squared", "that whole product gets integrated from 0 to infinity", "the total gets divided by n"
         const L = thatAt(a, v);
@@ -1526,18 +1587,33 @@
   }
 
   // "tan x plus tan y on top, and one minus tan x tan y on the bottom": a fraction
-  const BOTTOM = [['on', 'the', 'bottom'], ['on', 'bottom'], ['underneath'], ['below'], ['in', 'the', 'denominator'], ['on', 'the', 'bottom', 'part']];
+  const BOTTOM = [['on', 'the', 'bottom', 'part'], ['on', 'the', 'bottom'], ['on', 'bottom'], ['down', 'below'], ['at', 'the', 'bottom'], ['underneath'], ['below'], ['in', 'the', 'denominator']];
+  const TOP = [['on', 'the', 'top'], ['on', 'top'], ['up', 'top'], ['in', 'the', 'numerator']];
   function topBottom(ctx) {
     const { live, drop, rewrite } = ctx;
     const a = live();
-    const t = a.findIndex((x, i) => x.n === 'on' && a[i + 1] && a[i + 1].n === 'top');
+    const at = (list, i) => list.find((w) => w.every((x, z) => a[i + z] && a[i + z].n === x));
+    let t = -1, tl = 0;
+    for (let i = 1; i < a.length && t < 0; i++) { const m = at(TOP, i); if (m) { t = i; tl = m.length; } }
     if (t < 1) return;
-    let bS = t + 2; while (a[bS] && ['and', 'then', 'with'].includes(a[bS].n)) bS++;
-    let b = -1, bl = 0;
-    for (let i = bS + 1; i < Math.min(a.length, bS + 14) && b < 0; i++) { const m = BOTTOM.find((w) => w.every((x, z) => a[i + z] && a[i + z].n === x)); if (m) { b = i; bl = m.length; } }
-    if (b < 0) return;
     const s = sideStart(a, t);
     if (s >= t) return;
+    let bS = t + tl; while (a[bS] && ['and', 'then', 'with', 'is'].includes(a[bS].n)) bS++;
+    // the bottom's marker right away, its words after ("…, and down below, sigma over root n")
+    const first = at(BOTTOM, bS);
+    if (first) {
+      let e = bS + first.length; while (e < a.length && !relLen(a, e)) e++;
+      if (e <= bS + first.length) return;
+      rewrite(a[s], 'the fraction ' + a[s].raw);
+      rewrite(a[t - 1], a[t - 1].raw + ' over');
+      rewrite(a[e - 1], a[e - 1].raw + ' end fraction');
+      drop(a.slice(t, bS + first.length), 'grouping');
+      return;
+    }
+    // or its words first, then the marker ("…, and one minus tan x tan y on the bottom")
+    let b = -1, bl = 0;
+    for (let i = bS + 1; i < Math.min(a.length, bS + 14) && b < 0; i++) { const m = at(BOTTOM, i); if (m) { b = i; bl = m.length; } }
+    if (b < 0) return;
     rewrite(a[s], 'the fraction ' + a[s].raw);
     rewrite(a[t - 1], a[t - 1].raw + ' over');
     rewrite(a[b - 1], a[b - 1].raw + ' end fraction');
@@ -1639,7 +1715,8 @@
   const COMMENT = new Set(["that's", 'that', 'which', 'for', 'but', 'if', 'as', 'assuming', 'otherwise', 'so', 'because', 'since', 'when',
     'where', 'with', 'without', 'only', 'unless', 'though', 'although', 'remember', 'and', 'this', 'it', 'you', 'we', 'i', 'in', 'on', 'at',
     'or', 'except', 'provided', 'until', 'then', 'big', 'not', 'from', 'at', 'by', 'using', 'the']);
-  const LEADS = [['you', 'end', 'up', 'with'], ['we', 'end', 'up', 'with'], ['end', 'up', 'with'], ['you', 'get'], ['we', 'get'], ['gives', 'you'], ['you', 'have']];
+  const BECAUSE = new Set(['because', 'since', 'which', 'assuming', 'unless', 'although', 'though', 'otherwise', 'provided', 'where', 'whereas']);
+  const LEADS = [['you', 'want'], ['we', 'want'], ['we', 'have'], ['so', 'you', 'have'], ['you', 'need'], ['you', 'end', 'up', 'with'], ['we', 'end', 'up', 'with'], ['end', 'up', 'with'], ['you', 'get'], ['we', 'get'], ['gives', 'you'], ['you', 'have']];
   function aroundIt({ live, drop, rewrite }, items) {
     // a name before it
     let a = live();
@@ -1650,7 +1727,9 @@
     if (k >= 0) {
       let e = k + 1;
       // "the law of cosines", "newton's law of gravitation"
-      while (a[e] && ['of', 'for'].includes(a[e].n) && a[e + 1] && mathIn([a[e + 1]]).strong === 0) e += 2;
+      while (a[e] && ['of', 'for'].includes(a[e].n) && a[e + 1] && mathIn([a[e + 1]]).strong === 0) {
+        e += 2; let more = 0; while (more < 2 && a[e] && !['says', 'states', 'gives', 'is', 'tells'].includes(a[e].n) && mathIn([a[e]]).strong === 0 && kindOf(a[e].n) === 'word' && a[e].n !== 'p') { e++; more++; }
+      }
       for (let q = e; q < Math.min(a.length, e + 4); q++) {
         const l = LINK.find((w) => w.every((x, z) => a[q + z] && a[q + z].n === x));
         if (l) { if (mathIn(a.slice(e, q)).strong === 0) e = q + l.length; break; }
@@ -1670,8 +1749,12 @@
     end = endFmt();
     for (let j = 2; j < end; j++) {
       if (!(COMMENT.has(a[j].n) || pauseBefore(a, j, items))) continue;
-      const m = mathIn(a.slice(j, end), true);
-      if (m.strong <= 1 && m.ignored >= 2 && m.ignored >= 2 * m.strong + 1 && mathIn(a.slice(0, j)).strong >= 2) { drop(a.slice(j, end), 'comment'); a = live(); break; }
+      const m = mathIn(a.slice(j, end), true), head = mathIn(a.slice(0, j)).strong;
+      // mostly English; or a little math in a lot of English ("…, like under fifteen degrees or so, past that it drifts");
+      // or a clause that explains ("…, because the radius is x squared")
+      const english = (m.strong <= 1 && m.ignored >= 2 && m.ignored >= 2 * m.strong + 1) || (m.strong <= 3 && m.ignored >= 3 * m.strong + 2)
+        || ((BECAUSE.has(a[j].n) || (a[j].n === 'as' && a[j + 1] && a[j + 1].n === 'long')) && m.strong <= 3 && m.ignored >= 1 && head >= 3);
+      if (english && head >= 2) { drop(a.slice(j, end), 'comment'); a = live(); break; }
     }
     // "the probability that x equals k is …" → P(x = k) = …; "the probability of a is …" → P(a) = …
     for (let i = 0; i < a.length; i++) {
@@ -1703,8 +1786,61 @@
       if (r + L >= a.length) break;
       const m = mathIn(a.slice(0, r));
       const own = r > 0 && (/^[a-z]$/.test(same(a[r - 1].n)) || same(a[r - 1].n) in GREEK || ['naught', 'prime', 'bar', 'hat'].includes(a[r - 1].n) || /^[a-z]\d$/.test(a[r - 1].n));
-      if (r === 0 ? !!ld : (!own && ((m.strong === 0 && m.ignored > 0) || (m.strong <= 2 && m.ignored >= 2 * m.strong + 1)))) drop(a.slice(0, r + L), 'lead-in');
+      if (r === 0 ? !!ld : (!own && ((m.strong === 0 && m.ignored > 0) || (m.strong <= 2 && m.ignored >= 2 * m.strong + 1)))) { drop(a.slice(0, r + L), 'lead-in'); break; }
+      if (own && !ld) {
+        // plain English before the formula's own left side: "for a mass on a spring omega equals …"
+        let ls = r - 1; while (ls > 0 && (kindOf(a[ls - 1].n) !== 'word' || ['naught', 'sub', 'bar', 'hat', 'prime', 'of', 'capital', 'big', 'little'].includes(a[ls - 1].n))) ls--;
+        while (ls < r - 1 && a[ls].n === 'of') ls++;
+        // a format said first ("as plain text, …", "for my lab report, …") isn't a lead-in
+        const f0 = FORMATS.find((f) => f.words.every((w, z) => a[z] && fmtWord(a[z].n) === w));
+        const from = f0 ? f0.words.length : 0;
+        const pre = mathIn(a.slice(from, ls));
+        if (ls > from && pre.strong === 0 && pre.ignored > 0) drop(a.slice(from, ls), 'lead-in');
+      }
       break;
+    }
+  }
+
+  // ── Everyday words for math: "x minus mu by sigma" (over), "2 into pi" (times), "e of x" (the expected value),
+  // "p of a or b" (union), "p of a and b" (intersect), "given not a" (complement), "the sum i equals 1 to n" (from)
+  const MATHY = (w) => kindOf(w) !== 'word' || same(w) in GREEK || same(w) in FUNCS
+    || ['squared', 'cubed', 'factorial', 'bar', 'hat', 'naught', 'prime', 'natural', 'log', 'ln', 'root', 'pi', 'square'].includes(same(w));
+  // "to" heard for "two": after an operator and before something to multiply ("all over to a", "root to pi"), between a
+  // letter and a function or a power ("n to sine theta to", "n to squared"). Never "to the", "goes to", "from 0 to 3".
+  const AFTER_OP = new Set(['over', 'by', 'times', 'plus', 'minus', 'of', 'root', 'negative', 'into']);
+  function TWO(p, q) {
+    if (q && ['the', 'power', 'infinity'].includes(q.n)) return false;
+    const pn = same(p.n), qn = q ? same(q.n) : null;
+    const thing = qn && (/^[a-z]$/.test(qn) || qn in GREEK || qn in FUNCS || kindOf(qn) === 'num' || ['squared', 'cubed', 'pi'].includes(qn));
+    if (AFTER_OP.has(pn) && thing) return true;
+    if (['equals', 'is'].includes(pn) && qn && qn in FUNCS) return true;
+    if (/^[a-z]$/.test(pn) || pn in GREEK) return !q || qn in FUNCS || ['squared', 'cubed'].includes(qn);
+    return false;
+  }
+  function everyday({ live, rewrite }) {
+    const a = live();
+    // the last word: "… sine theta to"
+    if (a.length > 2 && a[a.length - 1].n === 'to' && TWO(a[a.length - 2], null)) rewrite(a[a.length - 1], 'two');
+    a.forEach((it, i) => {
+      const p = a[i - 1], q = a[i + 1];
+      if (!p || !q) return;
+      if (it.n === 'by' && MATHY(p.n) && MATHY(q.n) && !['d', 'partial', 'divided', 'multiplied', 'divide', 'multiply'].includes(p.n) && same(q.n) !== 'd') rewrite(it, 'over');
+      else if (it.n === 'into' && MATHY(p.n) && MATHY(q.n)) rewrite(it, 'times');
+      else if (it.n === 'to' && TWO(p, q)) rewrite(it, 'two');
+      else if (same(it.n) === 'e' && q.n === 'of' && a[i + 2] && /^[a-z]$/.test(same(a[i + 2].n)) && !(p && p.n === 'to')) rewrite(it, 'expected value');
+      else if (it.n === 'sum' && /^[a-z]$/.test(same(q.n)) && a[i + 2] && ['equals', 'is', 'equal'].includes(a[i + 2].n)) rewrite(it, it.raw + ' from');
+    });
+    // inside P(…) and after "given": "or", "and", "not" are set words
+    const letter = (x) => x && /^[a-z]$/.test(same(x.n));
+    for (let i = 0; i < a.length; i++) {
+      const open = (same(a[i].n) === 'p' && a[i + 1] && a[i + 1].n === 'of') || /^P of the quantity/.test(String(a[i].raw)) || a[i].n === 'given';
+      if (!open) continue;
+      for (let j = i + 1; j < Math.min(a.length, i + 10); j++) {
+        if (j > i + 1 && relLen(a, j)) break;
+        if (String(a[j].raw).toLowerCase() !== a[j].n) continue;   // already rewritten
+        if (['or', 'and'].includes(a[j].n) && letter(a[j - 1]) && (letter(a[j + 1]) || (a[j + 1] && a[j + 1].n === 'not'))) rewrite(a[j], a[j].n === 'or' ? 'union' : 'intersect');
+        else if (a[j].n === 'not' && letter(a[j + 1])) { rewrite(a[j], ''); rewrite(a[j + 1], a[j + 1].raw + ' complement'); }
+      }
     }
   }
 
@@ -1740,7 +1876,7 @@
     for (let n = 4; n >= 1; n--) {
       for (let a = live(), i = 0; i + 2 * n <= a.length; i++) {
         // "negative negative x" is a real double negative, not a stutter
-        if (a.slice(i, i + n).every((it, k) => same(it.n) === same(a[i + n + k].n)) && !(n === 1 && a[i].n === 'negative') && !(n === 1 && a[i].n === 'd' && a[i + 2] && /^[a-z]$/.test(same(a[i + 2].n)) && !(a[i + 3] && a[i + 3].n === 'd'))) { drop(a.slice(i, i + n), n === 1 ? 'stutter' : 'restart'); a = live(); i = -1; }
+        if (a.slice(i, i + n).every((it, k) => same(it.n) === same(a[i + n + k].n)) && !(n === 1 && a[i].n === 'negative') && !(n === 1 && kindOf(a[i].n) === 'num' && a.slice(Math.max(0, i - 3), i).some((x) => x.n === 'point')) && !(n === 1 && a[i].n === 'd' && a[i + 2] && /^[a-z]$/.test(same(a[i + 2].n)) && !(a[i + 3] && a[i + 3].n === 'd'))) { drop(a.slice(i, i + n), n === 1 ? 'stutter' : 'restart'); a = live(); i = -1; }
       }
     }
     // "x square" for "x squared"
@@ -1749,6 +1885,7 @@
     const ctx = { live, drop, seqAt, rewrite: (it, raw) => { it.raw = raw; changed = true; } };
     afterTheFact(ctx, items);
     aroundIt(ctx, items);
+    everyday(ctx);
     const kept = live();
     if (!dropped.length && !changed && kept.every((it) => it.raw !== 'squared' || it.n === 'squared')) return { input, dropped };
     if (typed) {

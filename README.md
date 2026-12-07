@@ -12,7 +12,7 @@ It writes its best guess and offers the other reading for a moment, one tap to s
 really can't tell, and it remembers your answer.
 
 **It's not finished, and it gets things wrong.** That's the point of sharing it: every formula you mark "not quite" shows
-what to fix next.
+what to fix next. This is version 0.3.0, the one for testing with people; [CHANGELOG.md](CHANGELOG.md) has what changed.
 
 ## Try it
 
@@ -25,9 +25,13 @@ what to fix next.
    from its other guesses, or say it in words or LaTeX.
 4. **Next person** (top right) clears the page when you hand the computer to someone else. Their formulas stay in the
    log, and nothing it learned from the last person carries over.
-5. **Log** (top right) has everyone's formulas: copy a report, or download the log.
+5. **Log** (top right) has everyone's formulas. Copy a report and paste it into any message, or download the log. No
+   account needed.
 
 The first time, your browser asks to use the microphone. Allow it.
+
+**Running a test session with someone?** [kit/](kit/) has a five-minute script, what to watch for, a note sheet to
+print, how results get back to you, and short invites.
 
 **To run it on your own computer:** download this folder, open a terminal in it, and run
 
@@ -81,32 +85,36 @@ Run them with `node tests/run.js`.
 | Formats said with a formula ("…, as LaTeX") | 100% heard, and the formula still right |
 | The same 56 formulas said messily: fillers, hedges ("I think it's"), stutters, restarts, corrections ("cubed, I mean, squared"), mishearings | 87% right with no check (42% before the speech cleanup); 0 crashes in 1,320 tries |
 | Sloppy or plain wrong phrases ("plus times three", "x squared equals negative one") | 38 of 40 refused or written as said |
-| Phrasings written by people who never saw the engine (180: natural, messy, tricky) | 37% right with no check (32% before the fixes below) |
-| …with words around the formula ("the force is …", "…, coulomb's law"), never seen before | 8 of 30 right, 5 written as nothing (1 and 19 before) |
-| …with structure said after the parts ("…, and that whole thing is squared"), never seen before | 2 of 29 right |
+| Phrasings written by people who never saw the engine (383 scored, six sets) | 40% right with no check, 46% right or one tap away (32% and 39% in 0.2.1); 0 crashes |
+| The newest of those sets (88 phrasings, a mixed week of classes), measured before anything was fixed from it | 26% right with no check |
 
-The messy-speech numbers come from `node tests/stress.js` (add `--raw` to see the engine without its speech cleanup).
-The stress test's phrasings were written alongside the cleanup, so they flatter it; the phrasings written blind are the
-honest number.
+The messy-speech numbers come from `node tests/stress.js` (add `--raw` to see the engine without its speech cleanup),
+the blind ones from `node tests/fresh/run.js`. The stress test's phrasings were written alongside the cleanup, and most
+of the fresh sets have since been used to find fixes, so both flatter the engine. The newest set, measured before any
+fix, is the honest number: **said your own way, about one formula in four comes out right with no question.** Said
+the plain way a textbook would read it, most do.
 
 ### What it gets wrong (known gaps)
 
-- **Formulas said the way they're written.** A professor says "n factorial over n minus k factorial k factorial" while
-  writing n!/((n−k)! k!) on the board. The engine follows order of operations, so it reads "minus k factorial" as
-  − k!. The same goes for "n times n minus 1" (meaning n(n−1)) and "n plus k minus 1 choose k". This is the biggest gap,
-  and the next thing to fix.
-- **Long probability formulas** like the binomial and Poisson distributions, and the normal density, when said
-  naturally.
-- **"And" and "or" as intersection and union.** Say "intersect" and "union" for now.
-- **Structure said after the parts.** "…, and that whole thing is squared", "take the square root of all that", "you
-  integrate that from 0 to 3", "… on top, … on the bottom" and "in parentheses" work. Most other ways of saying it
-  ("flip it", "make that negative", "add those up for i from one to n") don't yet.
-- **Pauses in odd places.** A pause in the middle of a name ("m … one") can split it.
-- **Corrections that don't say what they replace.** "y, no, x" and "cubed, I mean, squared" work; "no, all over two a"
-  doesn't yet.
-- **Not yet:** matrices, vectors beyond "the vector v", units, chemistry notation and piecewise functions.
+So testers aren't surprised:
+
+- **Formulas said the way they're written.** "n factorial over n minus k factorial k factorial", "one plus one over n to
+  the n", "x bar minus mu over sigma over root n": a person knows where each group ends; the engine follows order of
+  operations and often doesn't. This is the biggest gap. Saying "the quantity", "all over" or pausing where a group
+  ends fixes most of them.
+- **Long formulas said fast**, like the binomial, Poisson and normal densities.
+- **Subscripts said without "sub"**: "v f", "t cold", "x i" outside a sum, "E a" for the activation energy.
 - **Capital letters.** Speech recognizers don't hear case, so "P of A" can come out as "p of a". Matching a known
-  formula fixes the case.
+  formula fixes the case; "capital" or "big" before a letter works too.
+- **A quantity named in words isn't written.** "The force is k q one q two over r squared" writes the right-hand side;
+  there's no F, because none was said.
+- **Structure said after the parts** works for the common ways ("that whole thing is squared", "take the square root
+  of all that", "integrate that from 0 to 3", "flip it", "make that negative", "divide by m one plus m two", "add those
+  up for i from one to n", "… on top, … on the bottom"). Other ways of saying it, and two at once, often don't.
+- **Restating it in other words** ("flip it, one over all of that") or a correction that doesn't say what it replaces
+  ("no, all over two a") can double up or miss.
+- **"To" for "two"** is read where nothing else makes sense ("all over to a"); elsewhere it stays "to".
+- **Not yet:** matrices, vectors beyond "the vector v", units, chemical equations, piecewise functions.
 
 ## Privacy
 
@@ -123,12 +131,15 @@ formulas.
 | File | What it is |
 |---|---|
 | `index.html`, `app.js`, `style.css` | The try-it page |
-| `config.js` | The version, and the GitHub repository feedback goes to |
+| `config.js` | The version, the GitHub repository feedback goes to, and an optional email address for people without GitHub |
 | `engine/engine.js` | The engine. Runs in the browser and in Node |
 | `engine/formulas.js` | The formulas it already knows, by course. Add your course's here |
 | `tests/cases.js`, `tests/run.js` | Test cases and the runner: `node tests/run.js` (add `-v` to see every phrasing) |
 | `tests/stress.js` | The stress test: every formula said with fillers, pauses, stutters, corrections and mishearings, plus sloppy and wrong phrases (`--json FILE` saves every try) |
+| `tests/fresh/` | The fresh test: phrasings written by people who never saw the engine, each with what they meant. `node tests/fresh/run.js` (`-v` for every miss) |
 | `tests/sim-voice.js` | A scripted voice, for trying the voice path without a microphone: open `index.html?voice=sim` |
+| `CHANGELOG.md` | What changed in each version |
+| `kit/` | The test kit: a five-minute session script, what to watch for, a printable note sheet, feedback paths, invites |
 | `.github/ISSUE_TEMPLATE/feedback.yml` | The feedback form testers fill in |
 
 **How the engine reads a formula:**
@@ -149,13 +160,17 @@ formulas.
 6. **A root before a sum** ("the square root of b squared minus four a c") is read as covering the whole sum, unless
    you pause right after the root.
 
-When you change the engine, run `node tests/run.js` before and after. The numbers should only go up. When a tester's
-report shows a miss, add it to `tests/cases.js` first, then fix it.
+When you change the engine, run all three before and after: `npm test`, `npm run stress` and `npm run fresh`. The
+numbers should only go up. When a tester's report shows a miss, add it to `tests/cases.js` first, then fix it. For an
+honest number, write a new fresh set before you look at what it misses.
 
 ## Feedback
 
-Use the page's **Log** button. It fills in a GitHub issue with what you said, what was written, and what you
-marked. Or [open an issue](https://github.com/noahohstudio/spoken-math/issues/new?template=feedback.yml) with the "Feedback from trying it" form.
+Use the page's **Log** button. **Copy a report** and paste it into a text or an email to whoever asked you to try it:
+it has what you said, what was written, and what you marked. No account needed. If the page has an email address set
+in `config.js`, **Email it** does that in one step. If you use GitHub, **Open a GitHub issue** fills one in, or
+[open an issue](https://github.com/noahohstudio/spoken-math/issues/new?template=feedback.yml) with the "Feedback from
+trying it" form.
 
 ## License
 

@@ -1,11 +1,12 @@
 {
   "name": "spoken-math",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "private": true,
   "description": "Say a formula out loud and see it written. A prototype engine for testing how people speak math.",
   "scripts": {
     "test": "node tests/run.js",
     "stress": "node tests/stress.js",
-    "start": "python3 -m http.server 8000"
+    "start": "python3 -m http.server 8000",
+    "fresh": "node tests/fresh/run.js"
   }
 }

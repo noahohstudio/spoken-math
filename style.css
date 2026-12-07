@@ -46,8 +46,12 @@ textarea { width: 100%; resize: vertical; }
 .page { max-width: 720px; margin: 0 auto; padding: 40px 24px 260px; }
 /* the empty page: one line, in the middle of the screen, the key sitting level with the words */
 .intro { position: fixed; inset: 0; display: grid; place-items: center; pointer-events: none; z-index: 1; padding: 0 16px; }
-.intro p { color: var(--faint); margin: 0; font: 400 18px/1 var(--serif); display: inline-flex; align-items: center; gap: .4em; white-space: nowrap; }
-.intro kbd { font-size: 13px; line-height: 1; padding: 4px 8px 3px; }
+.intro-in { max-width: 480px; text-align: center; margin-top: -8vh; }
+.intro h1 { color: var(--ink); margin: 0 0 14px; font: 400 26px/1.2 var(--serif); letter-spacing: -.01em; }
+.intro p { color: var(--soft); margin: 0 0 10px; font: 400 16px/1.55 var(--sans); }
+.intro p b { color: var(--ink); font-weight: 500; }
+.intro p.fine { font-size: 13.5px; color: var(--faint); }
+.intro kbd { font-size: 12px; line-height: 1; padding: 3px 7px 2px; vertical-align: 1px; }
 .log { list-style: none; padding: 0; margin: 28px 0 0; display: flex; flex-direction: column; }
 
 /* one formula: set, your words under it, and whether it was right */
