@@ -8,6 +8,7 @@ const cases = require('./cases.js');
 const verbose = process.argv.includes('-v');
 
 SM.setLibrary(formulas);
+SM.setNamed(require('../engine/named.js').named);   // as the page does
 const tree = (canon) => { const r = SM.interpret(canon, { typed: true, context: false }); return r.top && r.top.tree; };
 const right = (r, t) => !!(r.top && t && SM.compare(r.top.tree, t) !== 'miss');
 const inCheck = (r, t) => r.readings.slice(0, 3).some((x) => SM.compare(x.tree, t) !== 'miss');
@@ -93,3 +94,13 @@ console.log('Say the format');
 console.log(`  heard ............................ ${pct(fHeard)} (n=${fHeard.length})`);
 console.log(`  formula still right .............. ${pct(fRight)}`);
 console.log(`  "as" in the math left alone ...... ${pct(fClean)} (n=${fClean.length})`);
+
+// 5. Corrections we tell people work, said the way we tell them ("fix a slip before you let go")
+const PROMISES = [
+  ['three x plus eight y equals twenty four, wait, sorry, five y instead of eight y', 'three x plus five y equals twenty four'],
+  ['3x + 8y = 24, wait, sorry, 5y instead of 8y', 'three x plus five y equals twenty four'],
+  ['eta equals T sub H minus T sub C, no, all over T sub H', 'eta equals the fraction T sub H minus T sub C over T sub H end fraction'],
+];
+const kept = PROMISES.map(([s, canon]) => { const r = SM.interpret(s, { typed: true, field: 'All' }); const ok = right(r, tree(canon)) && !needsAsk(r); show(ok, 'promise', s, r); return ok; });
+console.log('Corrections we tell people work');
+console.log(`  kept ............................. ${kept.filter(Boolean).length} of ${kept.length}`);

@@ -10,6 +10,7 @@ const TSM = require(path.join(ROOT, 'engine/engine.js'));
 TSM.setLibrary(require(path.join(ROOT, 'engine/formulas.js')).formulas);
 const SM = process.env.ENGINE ? require(path.resolve(process.env.ENGINE)) : TSM;
 if (process.env.ENGINE) SM.setLibrary(require(path.join(ROOT, 'engine/formulas.js')).formulas);
+if (SM.setNamed) SM.setNamed(require(path.join(ROOT, 'engine/named.js')).named);   // as the page does
 const FIELD = process.env.FIELD || 'auto';
 
 // ── LaTeX → tokens

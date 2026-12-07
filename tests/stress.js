@@ -8,6 +8,7 @@
 const SM = require('../engine/engine.js');
 const { formulas } = require('../engine/formulas.js');
 SM.setLibrary(formulas);
+SM.setNamed(require('../engine/named.js').named);   // as the page does
 
 // ── 1. The formulas: [id, course, how people say it, a clear way to say it that defines the target]
 const fromLib = (id) => { const f = formulas.find((x) => x.id === id); return [f.id, f.field, f.say[0], f.canon]; };
@@ -169,7 +170,7 @@ const W = [
   ['x equals equals five', 'either'], ['two plus plus two', 'either'], ['plus times three', 'reject'], ['the square root of', 'reject'],
   ['over two', 'reject'], ['x plus', 'either'], ['the integral of', 'reject'], ['sine cosine', 'either'], ['five over zero', 'write'],
   ['x squared equals negative one', 'write'], ['the derivative of', 'reject'], ['equals x', 'either'], ['one two three four', 'either'],
-  ["what's the weather like today", 'reject'], ['can you write the quadratic formula for me', 'reject'], ['x is like bigger than y', 'write'],
+  ["what's the weather like today", 'reject'], ['can you write the quadratic formula for me', 'write'] /* Dec 6: formulas said by name are written (engine/named.js) */, ['x is like bigger than y', 'write'],
   ['um', 'reject'], ['', 'reject'], ['p of', 'reject'], ['the limit as x', 'reject'], ['a over over b', 'either'],
   ['two to the to the three', 'either'], ['x equals the square root of negative four', 'write'], ['one divided by zero equals infinity', 'write'],
   ['e equals m c cubed', 'write'], ['the integral from one to zero of x', 'write'], ['f of x equals x equals y', 'either'],

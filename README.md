@@ -12,7 +12,7 @@ It writes its best guess and offers the other reading for a moment, one tap to s
 really can't tell, and it remembers your answer.
 
 **It's not finished, and it gets things wrong.** That's the point of sharing it: every formula you mark "not quite" shows
-what to fix next. This is version 0.3.0, the one for testing with people; [CHANGELOG.md](CHANGELOG.md) has what changed.
+what to fix next. This is version 0.4.0, still the one for testing with people; [CHANGELOG.md](CHANGELOG.md) has what changed.
 
 ## Try it
 
@@ -76,23 +76,26 @@ Run them with `node tests/run.js`.
 
 | Test | Result |
 |---|---|
-| Common formulas, said naturally | 88% right with no check (algebra, calculus, physics, chemistry 100%; probability 62%) |
-| The course, told from the words alone | 95% right (39 of 41) |
-| The same formulas with known formulas switched off | 73% right |
+| Common formulas, said naturally | 93% right with no check (algebra, calculus, physics, chemistry 100%; probability 77%) |
+| The course, told from the words alone | 98% right (40 of 41) |
+| The same formulas with known formulas switched off | 76% right |
 | Ambiguous phrases with a pause or a grouping word ("all over") | 100% settle with no check |
 | Ambiguous phrases with no cue | It stops to ask 10% of the time; otherwise it writes its best guess and offers the other. The right meaning is always written or one tap away |
-| Formulas as a professor actually said them in a lecture | 38% right with no check |
+| Formulas as a professor actually said them in a lecture | 50% right with no check (4 of 8) |
 | Formats said with a formula ("…, as LaTeX") | 100% heard, and the formula still right |
-| The same 56 formulas said messily: fillers, hedges ("I think it's"), stutters, restarts, corrections ("cubed, I mean, squared"), mishearings | 87% right with no check (42% before the speech cleanup); 0 crashes in 1,320 tries |
+| The same 56 formulas said messily: fillers, hedges ("I think it's"), stutters, restarts, corrections ("cubed, I mean, squared"), mishearings | 89% right with no check (42% before the speech cleanup); 0 crashes in 1,320 tries |
 | Sloppy or plain wrong phrases ("plus times three", "x squared equals negative one") | 38 of 40 refused or written as said |
-| Phrasings written by people who never saw the engine (383 scored, six sets) | 40% right with no check, 46% right or one tap away (32% and 39% in 0.2.1); 0 crashes |
+| Phrasings written by people who never saw the engine (383 scored, six sets) | 43% right with no check, 50% right or one tap away (40% and 46% in 0.3.0); 0 crashes |
 | The newest of those sets (88 phrasings, a mixed week of classes), measured before anything was fixed from it | 26% right with no check |
+| The ladder (`tests/ladder/`): simple formulas from every subject, said plainly (60) | 97% right with no check, 98% right or one tap away (80% in 0.3.0) |
+| The ladder: intro college courses (36) and second-year courses (126), written blind | 75% and 44% right with no check (36% and 12% in 0.3.0) |
+| The ladder: self-corrections, a set written after the fixes and before anyone looked at what it missed (30) | 70% right when first run (33% in 0.3.0); 100% now |
 
 The messy-speech numbers come from `node tests/stress.js` (add `--raw` to see the engine without its speech cleanup),
-the blind ones from `node tests/fresh/run.js`. The stress test's phrasings were written alongside the cleanup, and most
-of the fresh sets have since been used to find fixes, so both flatter the engine. The newest set, measured before any
-fix, is the honest number: **said your own way, about one formula in four comes out right with no question.** Said
-the plain way a textbook would read it, most do.
+the blind ones from `node tests/fresh/run.js`, the ladder from `node tests/ladder/run.js`. The stress test's phrasings
+were written alongside the cleanup, and most of the fresh and ladder sets have since been used to find fixes, so all
+three flatter the engine. The newest fresh set, measured before any fix, is the honest number: **said your own way,
+about one formula in four comes out right with no question.** Said the plain way a textbook would read it, most do.
 
 ### What it gets wrong (known gaps)
 
@@ -111,10 +114,13 @@ So testers aren't surprised:
 - **Structure said after the parts** works for the common ways ("that whole thing is squared", "take the square root
   of all that", "integrate that from 0 to 3", "flip it", "make that negative", "divide by m one plus m two", "add those
   up for i from one to n", "… on top, … on the bottom"). Other ways of saying it, and two at once, often don't.
-- **Restating it in other words** ("flip it, one over all of that") or a correction that doesn't say what it replaces
-  ("no, all over two a") can double up or miss.
+- **Corrections** work when the fix says what it replaces: "two a c … no, four a c", "wait, sorry, five y instead of
+  eight y", "scratch that", "backwards". A fix that only hints ("no, the other one") can still miss, and so can two
+  corrections in a row with no pause.
 - **"To" for "two"** is read where nothing else makes sense ("all over to a"); elsewhere it stays "to".
-- **Not yet:** matrices, vectors beyond "the vector v", units, chemical equations, piecewise functions.
+- **Small things that come out wrong:** "times" between letters is written with a dot (a · b); "one hundred twenty" is
+  written 100 · 20; "the variance of a x plus b" can close its parentheses early.
+- **Not yet:** a piecewise function said without the word "piecewise"; a word as the left side ("rate equals …").
 
 ## Privacy
 
@@ -134,9 +140,11 @@ formulas.
 | `config.js` | The version, the GitHub repository feedback goes to, and an optional email address for people without GitHub |
 | `engine/engine.js` | The engine. Runs in the browser and in Node |
 | `engine/formulas.js` | The formulas it already knows, by course. Add your course's here |
+| `engine/named.js` | 476 formulas you can ask for by name ("the quadratic formula", "gauss's law"), with their other common forms |
 | `tests/cases.js`, `tests/run.js` | Test cases and the runner: `node tests/run.js` (add `-v` to see every phrasing) |
 | `tests/stress.js` | The stress test: every formula said with fillers, pauses, stutters, corrections and mishearings, plus sloppy and wrong phrases (`--json FILE` saves every try) |
 | `tests/fresh/` | The fresh test: phrasings written by people who never saw the engine, each with what they meant. `node tests/fresh/run.js` (`-v` for every miss) |
+| `tests/ladder/` | The ladder: sets of formulas written blind, each nicher or said more loosely than the last. `node tests/ladder/run.js` (`--misses` for every miss); `LOG.md` has every run, `AGENT.md` the brief for writing new sets |
 | `tests/sim-voice.js` | A scripted voice, for trying the voice path without a microphone: open `index.html?voice=sim` |
 | `CHANGELOG.md` | What changed in each version |
 | `kit/` | The test kit: a five-minute session script, what to watch for, a printable note sheet, feedback paths, invites |
@@ -160,7 +168,8 @@ formulas.
 6. **A root before a sum** ("the square root of b squared minus four a c") is read as covering the whole sum, unless
    you pause right after the root.
 
-When you change the engine, run all three before and after: `npm test`, `npm run stress` and `npm run fresh`. The
+When you change the engine, run all four before and after: `npm test`, `npm run stress`, `npm run fresh` and
+`node tests/ladder/run.js`. The
 numbers should only go up. When a tester's report shows a miss, add it to `tests/cases.js` first, then fix it. For an
 honest number, write a new fresh set before you look at what it misses.
 

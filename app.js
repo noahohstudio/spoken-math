@@ -1,9 +1,10 @@
 // The try-it page: hold Space (or tap the bar), say a formula, see it written, and mark whether it got it right.
 // Everything a tester does stays in their own browser until they choose to send it (Log).
 (() => {
-  const CFG = Object.assign({ version: '0.3.0', repo: '', email: '' }, window.SPOKEN_MATH || {});
+  const CFG = Object.assign({ version: '0.4.0', repo: '', email: '' }, window.SPOKEN_MATH || {});
   const SM = window.SpokenMath;
   SM.setLibrary(window.SpokenMathFormulas.formulas);
+  if (window.SpokenMathNamed) SM.setNamed(window.SpokenMathNamed.named);   // say a formula's name: "the quadratic formula"
   SM.setFormats([]);
 
   const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -374,10 +375,11 @@
   // ── feedback ──
   const browser = () => { const u = navigator.userAgent; return /Edg\//.test(u) ? 'Edge' : /Chrome\//.test(u) ? 'Chrome' : /Safari\//.test(u) ? 'Safari' : /Firefox\//.test(u) ? 'Firefox' : 'Other'; };
   const tally = () => ({ n: LOG.length, people: new Set(LOG.map((e) => e.person || 1)).size, right: LOG.filter((e) => e.verdict === 'right').length, wrong: LOG.filter((e) => e.verdict === 'wrong').length, asked: LOG.filter((e) => e.asked).length, swapped: LOG.filter((e) => e.swapped).length, voice: LOG.filter((e) => e.source === 'voice').length });
-  const courses = () => { const c = {}; LOG.forEach((e) => { const k = e.course && e.course !== 'All' ? e.course : 'not told'; c[k] = (c[k] || 0) + 1; }); return Object.entries(c).map(([k, v]) => `${k} ${v}`).join(', '); };
+  const count = (k, one, many) => `${k} ${k === 1 ? one : many}`;   // "1 formula", "2 formulas"
+  const courses = () => { const c = {}; LOG.forEach((e) => { const k = e.course && e.course !== 'All' ? e.course : 'none'; c[k] = (c[k] || 0) + 1; }); return Object.entries(c).map(([k, v]) => `${k} (${v})`).join(', '); };
   function report(limit) {
     const t = tally();
-    const lines = [`**${t.n} formulas from ${t.people} ${t.people === 1 ? 'person' : 'people'}** (${t.voice} by voice) · ${t.right} right · ${t.wrong} not quite · it asked ${t.asked} times · swapped ${t.swapped}`,
+    const lines = [`**${count(t.n, 'formula', 'formulas')} from ${count(t.people, 'person', 'people')}** (${t.voice} by voice) · ${t.right} right · ${t.wrong} not quite · it asked ${t.asked === 1 ? 'once' : `${t.asked} times`} · swapped ${t.swapped}`,
       `Courses it told: ${courses() || '–'} · Browser: ${browser()} · Engine ${CFG.version}`, ''];
     const note = $('#fb-note').value.trim();
     if (note) lines.push(`> ${note.replace(/\n/g, '\n> ')}`, '');
@@ -391,7 +393,7 @@
   }
   $('#feedback-btn').addEventListener('click', () => {
     const t = tally();
-    $('#fb-summary').textContent = t.n ? `${t.n} formulas from ${t.people} ${t.people === 1 ? 'person' : 'people'}: ${t.right} right, ${t.wrong} not quite, ${t.n - t.right - t.wrong} not marked. Courses it told: ${courses()}.` : 'Nothing yet.';
+    $('#fb-summary').textContent = t.n ? `${count(t.n, 'formula', 'formulas')} from ${count(t.people, 'person', 'people')}: ${t.right} right, ${t.wrong} not quite, ${t.n - t.right - t.wrong} not marked. Courses it told: ${courses()}.` : 'Nothing yet.';
     $('#fb-issue').hidden = !CFG.repo;
     $('#fb-email').hidden = !CFG.email;
     $('#fb-how').textContent = (CFG.email ? 'Email it, or copy the report and paste it into any message. '
@@ -422,7 +424,7 @@
     url.searchParams.set('report', body);
     window.open(url.toString(), '_blank', 'noopener');
   });
-  $('#fb-clear').addEventListener('click', () => { if (!LOG.length || !confirm(`Clear the whole log, everyone’s ${LOG.length} formulas? This can’t be undone.`)) return; LOG = []; S.person = 1; saveSettings(); renderLog(); $('#feedback').close(); });
+  $('#fb-clear').addEventListener('click', () => { if (!LOG.length || !confirm(`Clear the whole log, everyone’s ${count(LOG.length, 'formula', 'formulas')}? This can’t be undone.`)) return; LOG = []; S.person = 1; saveSettings(); renderLog(); $('#feedback').close(); });
 
   renderLog(); idleStatus();
 })();
